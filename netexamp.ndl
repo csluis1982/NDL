@@ -1,28 +1,13 @@
+type Num = Float;
 
-Node A {
-    in: c;
-    out: g = (c) => (c); 
-}
+node Id(c: Num)         -> (g: Num) { g = c; }
+node Mul(a: Num, b: Num) -> (f: Num) { f = a * b; }
+node Add(x: Num, y: Num) -> (h: Num) { h = x + y; }
 
-Node B {
-    in: a,b;
-    out:f = (a,b) => (a*b);
-}
+net Example(p: Num, q: Num, r: Num) -> (out: Num) {
+    let product = Mul(a: p, b: q);
+    let passed  = Id(c: r);
+    let sum     = Add(x: product, y: passed);   // sole output is implied
 
-Node C{
-    in: x,y;
-    out: h = (x,y) => (x+y);
-}
-
-FUNC{
-    def x,y;
-    g = (x) => (x);
-    f = (x,y) => (x*y);
-    h = (x,y) => (x+y);
-}
-
-NET {
-    f:B => C
-    g:A => C
-    h:C => END
+    out = sum;
 }

@@ -1,0 +1,57 @@
+// Nested nets: two Sort4 nets and a Merge make a Sort8. The last net in a file is the one that runs.
+type Num = Float;
+
+node Swap(a: Num, b: Num) -> (lo: Num, hi: Num) {
+    lo = min(a, b);
+    hi = max(a, b);
+}
+
+net A Sort4(a: Num, b: Num, c: Num, d: Num) -> (o1: Num, o2: Num, o3: Num, o4: Num) {
+    let s1 = Swap(a: a, b: b);
+    let s2 = Swap(a: c, b: d);
+    let s3 = Swap(a: s1.lo, b: s2.lo);
+    let s4 = Swap(a: s1.hi, b: s2.hi);
+    let s5 = Swap(a: s3.hi, b: s4.lo);
+
+    o1 = s3.lo;
+    o2 = s5.lo;
+    o3 = s5.hi;
+    o4 = s4.hi;
+}
+
+// Joins two sorted groups of four.
+net M Merge(a: net A, b: net A) -> (o1: Num, o2: Num, o3: Num, o4: Num, o5: Num, o6: Num, o7: Num, o8: Num) {
+    let e1 = Swap(a: a.o1, b: b.o1);
+    let e2 = Swap(a: a.o3, b: b.o3);
+    let e3 = Swap(a: e1.hi, b: e2.lo);
+
+    let d1 = Swap(a: a.o2, b: b.o2);
+    let d2 = Swap(a: a.o4, b: b.o4);
+    let d3 = Swap(a: d1.hi, b: d2.lo);
+
+    let x = Swap(a: d1.lo, b: e3.lo);
+    let y = Swap(a: d3.lo, b: e3.hi);
+    let z = Swap(a: d3.hi, b: e2.hi);
+
+    o1 = e1.lo;
+    o2 = x.lo;
+    o3 = x.hi;
+    o4 = y.lo;
+    o5 = y.hi;
+    o6 = z.lo;
+    o7 = z.hi;
+    o8 = d2.hi;
+}
+
+net B Sort8(a: net A, b: net A) -> (o1: Num, o2: Num, o3: Num, o4: Num, o5: Num, o6: Num, o7: Num, o8: Num) {
+    let s = Merge(a: a, b: b);
+
+    o1 = s.o1;
+    o2 = s.o2;
+    o3 = s.o3;
+    o4 = s.o4;
+    o5 = s.o5;
+    o6 = s.o6;
+    o7 = s.o7;
+    o8 = s.o8;
+}

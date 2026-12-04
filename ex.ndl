@@ -1,0 +1,10 @@
+type Num = Float;
+
+/* One node with two inputs and one output */
+func f(A: Num, B: Num) -> (r: Num) { r = A + B; }
+
+node SUM(a: Num, b: Num) -> (c: Num) { c = f(a, b); }
+
+net A() -> (out: Num) {
+    out = SUM(a: 21, b: 12);
+}

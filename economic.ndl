@@ -1,0 +1,32 @@
+// Four ways to eat, using shared functions.
+type Num = Float;
+
+// Full cost = price + wage * time
+func cost_function(price: Num, time_spent: Num, wage: Num) -> (r: Num) { r = price + wage * time_spent; }
+
+// Surplus = satisfaction - full cost
+func net_surplus(base_utility: Num, price: Num, time_spent: Num, wage: Num) -> (r: Num) {
+    r = base_utility - cost_function(price, time_spent, wage);
+}
+
+func max2(x: Num, y: Num) -> (r: Num) { r = x > y ? x : y; }
+func max4(a: Num, b: Num, c: Num, d: Num) -> (r: Num) { r = max2(max2(a, b), max2(c, d)); }
+
+node Consumer_Agent(wage_rate: Num) -> (wage: Num) { wage = wage_rate; }
+
+node Restaurant_A(wage: Num) -> (surplus: Num) { surplus = net_surplus(85.0, 60.0, 0.0, wage); }
+node Restaurant_B(wage: Num) -> (surplus: Num) { surplus = net_surplus(50.0, 40.0, 0.0, wage); }
+node Delivery(wage: Num)     -> (surplus: Num) { surplus = net_surplus(30.0, 80.0, 0.2, wage); }
+node Self_Cooked(wage: Num)  -> (surplus: Num) { surplus = net_surplus(60.0, 15.0, 1.0, wage); }
+
+node Decision_Engine(a: Num, b: Num, d: Num, s: Num) -> (best: Num) { best = max4(a, b, d, s); }
+
+net Economy(wage_rate: Num) -> (best_surplus: Num) {
+    let wage      = Consumer_Agent(wage_rate: wage_rate);
+    let surplus_a = Restaurant_A(wage: wage);
+    let surplus_b = Restaurant_B(wage: wage);
+    let surplus_d = Delivery(wage: wage);
+    let surplus_s = Self_Cooked(wage: wage);
+
+    best_surplus = Decision_Engine(a: surplus_a, b: surplus_b, d: surplus_d, s: surplus_s);
+}

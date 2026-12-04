@@ -1,0 +1,23 @@
+// Four ways to eat: the network finds the one with the best surplus.
+type Num = Float;
+
+node Consumer_Agent(budget_m: Num, time_t: Num, wage_rate: Num) -> (wage: Num) { wage = wage_rate; }
+
+node Restaurant_A(wage: Num) -> (surplus: Num) { surplus = 85.0 - (50.0 + wage * 1.5); }
+node Restaurant_B(wage: Num) -> (surplus: Num) { surplus = 55.0 - (20.0 + wage * 1.0); }
+node Delivery(wage: Num)     -> (surplus: Num) { surplus = 50.0 - (25.0 + wage * 0.2); }
+node Self_Cooked(wage: Num)  -> (surplus: Num) { surplus = 45.0 - (7.0 + wage * 1.2); }
+
+node Decision_Engine(a: Num, b: Num, d: Num, s: Num) -> (best: Num) {
+    best = max(max(a, b), max(d, s));
+}
+
+net Eating(budget_m: Num, time_t: Num, wage_rate: Num) -> (best_surplus: Num) {
+    let wage      = Consumer_Agent(budget_m: budget_m, time_t: time_t, wage_rate: wage_rate);
+    let surplus_a = Restaurant_A(wage: wage);
+    let surplus_b = Restaurant_B(wage: wage);
+    let surplus_d = Delivery(wage: wage);
+    let surplus_s = Self_Cooked(wage: wage);
+
+    best_surplus = Decision_Engine(a: surplus_a, b: surplus_b, d: surplus_d, s: surplus_s);
+}
