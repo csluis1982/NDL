@@ -1,0 +1,384 @@
+package ndl;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+
+/** Run with ./build.sh test */
+public final class Tests {
+    private static int bad, count;
+
+    private static void is(String what, Object got, Object want) {
+        count++;
+        if (!want.equals(got)) { bad++; System.out.println("FAIL " + what + ": got " + got + ", want " + want); }
+    }
+
+    private static Network net(String src) {
+        Compiler.Result r = Compiler.check(src);
+        if (!r.ok()) throw new AssertionError(r.diags() + "\n" + src);
+        return r.network();
+    }
+
+    private static double out(Network n, Map<String, String> in, int steps, double dt) {
+        Simulation s = new Simulation(n, dt);
+        in.forEach(s::setInput);
+        for (int i = 0; i < steps; i++) s.step();
+        return s.value(n.terminals.get(0).slot());
+    }
+
+    private static double eval(String e) { return out(net("node A { in: x = 3; out: y = " + e + "; } NET { y:A -> END }"), Map.of(), 1, 1); }
+
+    private static void fails(String src, String part) {
+        Compiler.Result r = Compiler.check(src);
+        is("error '" + part + "' in " + r.diags(), !r.ok() && r.diags().stream().anyMatch(d -> d.isError() && d.message().contains(part)), true);
+    }
+
+    private static Network file(String f) throws Exception { return net(Files.readString(Path.of("test/old", f))); }
+    private static Network fresh(String f) throws Exception { return net(Files.readString(Path.of("examples", f))); }
+    private static Network body(String b) { return net(NEW + "net N(p: Num = 4, q: Num) -> (out: Num) { " + b + " }"); }
+    private static void badBody(String b, String part) { fails(NEW + "net N(p: Num) -> (out: Num) { " + b + " }", part); }
+    private static final String NEW = "type Num = Float; node Add(x: Num, y: Num = 10) -> (h: Num) { h = x + y; } "
+            + "node Two(x: Num) -> (a: Num, b: Num) { a = x + 1; b = x * 2; } ";
+
+    private static void nested() throws Exception {
+        String src = Files.readString(Path.of("examples/sort8.ndl"));
+        is("sort8 has no warnings", Compiler.check(src).diags().toString(), "[]");
+        Network n = net(src);
+        String[] names = {"a.a", "a.b", "a.c", "a.d", "b.a", "b.b", "b.c", "b.d"};
+        is("sort8 inputs", n.externals().stream().map(Network.External::name).toList(), java.util.List.of(names));
+        // A sorting network that sorts every mix of 0 and 1 sorts everything.
+        int wrong = 0;
+        for (int bits = 0; bits < 256; bits++) {
+            Simulation s = new Simulation(n, 1);
+            for (int i = 0; i < 8; i++) s.setInput(names[i], "" + (bits >> i & 1));
+            s.step();
+            for (int i = 0; i < 8; i++) if (s.value(n.terminals.get(i).slot()) != (i >= 8 - Integer.bitCount(bits) ? 1 : 0)) wrong++;
+        }
+        is("sort8 sorts", wrong, 0);
+        same(n, 3);
+
+        String dbl = NEW + "net D Double(x: Num, k: Num = 2) -> (r: Num) { r = x * k; } ";
+        is("call by name, default, inline", out(net(dbl + "net N(p: Num = 5) -> (o: Num) { let a = Double(x: p); o = a + Double(x: a, k: 3) + D(x: -1).r; }"), Map.of(), 1, 1), 38.0);
+        Network two = net(dbl + "net Q Quad(x: Num) -> (r: Num) { r = Double(x: Double(x: x)); } net N() -> (o: Num) { o = Quad(x: 3); }");
+        is("two levels", out(two, Map.of(), 1, 1), 12.0);
+        same(two, 2);
+        Network cnt = net("net C(x: Float) -> (n: Float) { let k = k + x; n = k; } net N() -> (o: Float) { let a = C(x: 1); let b = C(x: 10); o = a + b; }");
+        is("each copy has its own memory", out(cnt, Map.of(), 4, 1), 44.0);
+        same(cnt, 5);
+        Network loop = net(dbl + "net N() -> (o: Num) { let a = Double(x: b); let b = a + 1; o = b; }");
+        is("loop through a net", out(loop, Map.of(), 3, 1), 7.0);
+        is("net defined later", out(net("net Z() -> (o: Float) { o = 4; } net N() -> (o: Float) { o = Z(); }"), Map.of(), 1, 1), 4.0);
+        is("inline net as input", out(net(dbl + "net U(d: net D) -> (o: Num) { o = d.r + 1; } net N() -> (o: Num) { o = U(d: Double(x: 4)); }"), Map.of(), 1, 1), 9.0);
+        Network open = net(dbl + "net U(d: net D) -> (o: Num) { o = d + 1; } net N(u: net U) -> (o: Num) { o = u; }");
+        is("inputs two levels down", out(open, Map.of("u.d.x", "7"), 1, 1), 15.0);
+        fails(dbl + "net N(p: Num) -> (o: Num) { o = Double(z: p); }", "has no input 'z'");
+        fails(dbl + "net N(p: Num) -> (o: Num) { o = Double(k: p); }", "missing input 'x'");
+        fails(dbl + "net N(p: Num) -> (o: Num) { o = Double(p); }", "name the inputs");
+        fails(dbl + "net N(p: Num) -> (o: Num) { let d = Double(x: p); o = d.q; }", "no output 'q'");
+        fails(dbl + "net U(d: net D) -> (o: Num) { o = d.r; } net N(p: Num) -> (o: Num) { o = U(d: p); }", "needs a net 'Double'");
+        fails(dbl + "net N(d: net Zed) -> (o: Num) { o = 1; }", "no net called 'Zed'");
+        fails(dbl + "net N(d: D) -> (o: Num) { o = 1; }", "write net D");
+        fails("net N(x: Float) -> (o: Float) { o = N(x: x); }", "contains itself");
+        fails("net P(x: Float) -> (o: Float) { o = Q(x: x); } net Q(x: Float) -> (o: Float) { o = P(x: x); }", "contains itself");
+        fails("net N(n: net N) -> (o: Float) { o = 1; }", "contains itself");
+        fails("net Bad(x: Float) -> (o: Float) { o = nope; } net N() -> (o: Float) { o = 1; }", "unknown name 'nope'");
+        fails("net Bad(x: Float) -> (o: Float) { o = nope; } net N() -> (o: Float) { o = Bad(x: 1) + Bad(x: 2); }", "unknown name 'nope'");
+        fails("net N(x: Float) -> (o: Float) { o = 1; } net N(x: Float) -> (o: Float) { o = 1; }", "defined twice");
+        fails("net N(x: Float) -> (o: net N) { o = x; }", "only the inputs");
+        StringBuilder huge = new StringBuilder("net N0(x: Float) -> (o: Float) { o = x; } ");
+        for (int i = 1; i < 30; i++) huge.append("net N" + i + "(x: Float) -> (o: Float) { o = N" + (i - 1) + "(x: x) + N" + (i - 1) + "(x: x); } ");
+        fails(huge.toString(), "more than");
+    }
+
+    private static void newSyntax() throws Exception {
+        is("new netexamp", out(fresh("netexamp.ndl"), Map.of("p", "3", "q", "4", "r", "5"), 1, 1), 17.0);
+        is("new ex", out(fresh("ex.ndl"), Map.of(), 1, 1), 33.0);
+        for (String f : new String[]{"eating", "economic"})
+            is("new " + f, out(fresh(f + ".ndl"), Map.of("wage_rate", "10"), 1, 1), out(file(f + ".ndl"), Map.of("wage_rate", "10"), 1, 1));
+        is("new LCR equals old", out(fresh("LCR.ndl"), Map.of("R", "2", "L", "0.1"), 500, 0.001), out(file("LCR.ndl"), Map.of("R", "2", "L", "0.1"), 500, 0.001));
+        for (String f : new String[]{"netexamp", "ex", "eating", "economic", "LCR"}) {
+            is("no warnings in " + f, Compiler.check(Files.readString(Path.of("examples", f + ".ndl"))).diags().toString(), "[]");
+            same(fresh(f + ".ndl"), 100);
+        }
+        is("same node twice, default, nesting", out(body("let a = Add(x: p); let b = Add(x: a, y: Add(x: q, y: -2)); out = b;"), Map.of(), 1, 1), 13.0);
+        Network ports = body("let t = Two(x: p); out = t.a * t.b - p + max(q, Two(x: 3).b);");
+        is("ports and maths", out(ports, Map.of(), 1, 1), 42.0);
+        same(ports, 3);
+        is("counter", out(body("let n = n + 1; out = n;"), Map.of(), 5, 1), 5.0);
+        is("input passed straight out", out(body("out = p;"), Map.of(), 1, 1), 4.0);
+        is("early use warns", Compiler.check(NEW + "net N(p: Num) -> (out: Num) { let a = Add(x: b); let b = p * 2; out = a; }").diags().size(), 1);
+        is("unused warns", Compiler.check(NEW + "net N(p: Num) -> (out: Num) { out = 1; }").diags().size(), 1);
+        is("recursive func", out(net("func f(n: Float) -> (r: Float) { r = n < 2 ? 1 : n * f(n - 1); } net N() -> (o: Float) { o = f(5); }"), Map.of(), 1, 1), 120.0);
+
+        badBody("out = Add(x: p, z: 1);", "has no input 'z'");
+        badBody("out = Add(y: p);", "missing input 'x'");
+        badBody("out = Add(x: p, x: p);", "given twice");
+        badBody("out = Add(p, p);", "name the inputs");
+        badBody("out = Nope(x: p);", "no node or net called 'Nope'");
+        badBody("out = Two(x: p);", "has 2 outputs");
+        badBody("let t = Two(x: p); out = t.c;", "has no output 'c'");
+        badBody("out = nope;", "unknown name 'nope'");
+        badBody("let p = 1; out = p;", "already used");
+        badBody("let a = p;", "never set");
+        badBody("out = p; out = p;", "set twice");
+        badBody("zzz = p; out = p;", "not an output");
+        badBody("out = (p).x.y;", "followed by '.'");
+        badBody("out = p.q.r;", "followed by '.'");
+        fails("type A = B; type B = A; net N(p: A) -> (o: A) { o = p; }", "defined by itself");
+        fails("net N(p: Nope) -> (o: Float) { o = p; }", "unknown type");
+        fails("node A(x: Float) -> (y: Float) { y = B(x: 1); }", "only be used inside net");
+        fails("node A(x: Float) -> (y: Float) { z = 1; }", "not an output");
+        fails("type Num = Float; NET { }", "cannot mix");
+        fails("type Num = Float;", "no net");
+    }
+
+    private static double arr(String src, Map<String, String> in, int steps) { return out(net(src), in, steps, 1); }
+    private static double arr(String b) { return arr(NEW + "node Scale(v: Num[3], k: Num) -> (w: Num[3]) { w = v * k; } net N(p: Num = 2) -> (o: Num) { " + b + " }", Map.of(), 1); }
+    private static void badArr(String b, String part) { fails(NEW + "node Scale(v: Num[3], k: Num) -> (w: Num[3]) { w = v * k; } net N(p: Num = 2) -> (o: Num) { " + b + " }", part); }
+
+    private static void arrays() throws Exception {
+        Network in = net("net N(x: Float[3]) -> (o: Float) { o = sum(x); }");
+        is("array input names", in.externals().stream().map(Network.External::name).toList(), java.util.List.of("x[0]", "x[1]", "x[2]"));
+        is("array input sum", out(in, Map.of("x[0]", "1", "x[1]", "2", "x[2]", "4"), 1, 1), 7.0);
+        is("const, range, index, len", arr("const N = 4; net N() -> (o: Float) { let a = [i * i for i in 0..N]; o = a[3] + len(a); }", Map.of(), 1), 13.0);
+        is("node with array input and output", arr("let s = Scale(v: [1, 2, 3], k: p); o = s.w[2] + sum(s.w);"), 18.0);
+        is("array of nodes", arr("let a = [Add(x: i) for i in 0..3]; o = sum(a) + a[1].h;"), 44.0);
+        is("output of every node", arr("let a = [Add(x: i, y: 0) for i in 0..3]; o = sum(a.h);"), 3.0);
+        is("2D and dot", arr("let m = [[1, 2], [3, 4]]; o = dot(m[1], m[0]) + m[1][1];"), 15.0);
+        is("index known while running", arr("let k = p; o = [10, 20, 30][k] + [[1, 2], [3, 4], [5, 6]][k][1];"), 36.0);
+        is("index out of range while running", Double.isNaN(arr("o = [10, 20][p];")), true);
+        is("element by element", arr("o = sum(abs([-1, 2, -3]) * 2 + 1);"), 15.0);
+        is("min and max", arr("o = max([3, 9, 2]) * 10 + min([3, 9, 2]) + max(1, 2) * 100;"), 292.0);
+        is("generator", arr("o = sum(i for i in 0..5) + prod(i + 1 for i in 0..4);"), 34.0);
+        is("known test skips the other side", arr("net N() -> (o: Float) { let p: Float[3] = [i == 0 ? 7 : p[i - 1] for i in 0..3]; o = p[2]; }", Map.of(), 3), 7.0);
+        is("array reads its earlier elements from the step before", arr("net N() -> (o: Float) { let p: Float[3] = [i == 0 ? 7 : p[i - 1] for i in 0..3]; o = p[2]; }", Map.of(), 2), 0.0);
+        is("shift register", arr("net N() -> (o: Float) { let n = n + 1; let p = [i == 0 ? n : p[i - 1] for i in 0..3]; o = p[2] * 100 + p[0]; }", Map.of(), 5), 305.0);
+        is("delay lets do not warn", Compiler.check("net N() -> (o: Float) { let n = n + 1; let p = [i == 0 ? n : p[i - 1] for i in 0..3]; o = p[2]; }").diags().toString(), "[]");
+        is("cond picks arrays", arr("o = sum(p > 1 ? [1, 2] : [5, 5]);"), 3.0);
+        is("empty sum", arr("o = sum([i for i in 0..0]) + prod([]);"), 1.0);
+        is("func with array input", arr("func norm(v: Float[2]) -> (r: Float) { r = sqrt(dot(v, v)); } net N() -> (o: Float) { o = norm([3, 4]); }", Map.of(), 1), 5.0);
+        is("func used element by element", arr("func sq(x: Float) -> (r: Float) { r = x * x; } net N() -> (o: Float) { o = sum(sq([1, 2, 3])); }", Map.of(), 1), 14.0);
+        is("state with a type", arr("let c: Num[2] = c + [1, 2]; o = c[1];".replace("Num", "Float").transform(b -> "net N() -> (o: Float) { " + b + " }"), Map.of(), 3), 6.0);
+        is("state without a type", arr("net N() -> (o: Float) { let c = c + [1, 2]; o = c[0] + c[1]; }", Map.of(), 4), 12.0);
+        is("size from a later let", arr("net N() -> (o: Float) { let a = b * 2; let b = [1, 2, 3]; o = sum(a); }", Map.of(), 2), 12.0);
+        Network nested = net("net V(a: Float[2]) -> (s: Float[2]) { s = a * 2; } net N(q: Float[2]) -> (o: Float[2]) { let v = V(a: q + 1); o = v.s; }");
+        is("net with arrays", nested.terminals.stream().map(Network.Terminal::label).toList(), java.util.List.of("o[0]", "o[1]"));
+        Simulation s = new Simulation(nested, 1);
+        s.setInput("q[0]", "3"); s.setInput("q[1]", "4");
+        s.step();
+        is("nested net with arrays", s.value(nested.terminals.get(1).slot()), 10.0);
+        same(nested, 2);
+        Network xor = fresh("xor.ndl");
+        is("xor has no warnings", Compiler.check(Files.readString(Path.of("examples/xor.ndl"))).diags().toString(), "[]");
+        is("xor learns", out(xor, Map.of(), 20000, 0.001) < 0.001, true);
+        same(xor, 30);
+        sameC(xor, 300);
+        Network lam = fresh("lambda.ndl");
+        is("lambda has no warnings", Compiler.check(Files.readString(Path.of("examples/lambda.ndl"))).diags().toString(), "[]");
+        String[] want = {"5", "4", "3", "1 1 3 1 1 3 1 4 3 4 5", "1 1 3 5 5", "1 1 3 1 4 3 4",
+                "1 1 3 1 1 3 1 4 3 1 1 3 1 4 4 3 1 4 4"};
+        for (int k = 0; k < want.length; k++) {
+            Simulation ls = new Simulation(lam, 0.01);
+            ls.setInput("term", "" + k);
+            for (int i = 0; i < 20; i++) ls.step();
+            StringBuilder got = new StringBuilder();
+            for (int j = 0; j < 32; j++) {
+                double c = ls.value(lam.terminals.get(j).slot());
+                if (c != 0) got.append(got.length() > 0 ? " " : "").append((int) c);
+            }
+            is("lambda compiles example " + k, got.toString(), want[k]);
+            is("lambda example " + k + " is done", ls.value(lam.terminals.get(33).slot()), 1.0);
+        }
+        same(lam, 15);
+        sameC(lam, 15);
+        String skiSrc = Files.readString(Path.of("examples/ski.ndl"));
+        Network ski = fresh("ski.ndl");
+        is("ski has no warnings", Compiler.check(Files.readString(Path.of("examples/ski.ndl"))).diags().toString(), "[]");
+        String[] answers = {"20", "20", "1 1 20 22 1 21 22", "1 25 1 25 43", "1 25 1 26 43", "1 1 25 44 43",
+                "1 25 1 25 1 25 1 25 43", null};
+        for (int k = 0; k < answers.length; k++) {
+            Simulation ss = new Simulation(ski, 0.01);
+            ss.setInput("program", "" + k);
+            for (int i = 0; i < 130; i++) ss.step();
+            StringBuilder got = new StringBuilder();
+            for (int j = 0; j < 64; j++) {
+                double c = ss.value(ski.terminals.get(j).slot());
+                if (c != 0) got.append(got.length() > 0 ? " " : "").append((int) c);
+            }
+            if (answers[k] != null) is("ski runs example " + k, got.toString(), answers[k]);
+            is("ski example " + k + " stops", ss.value(ski.terminals.get(65).slot()), answers[k] != null ? 3.0 : 4.0);
+        }
+        Simulation given = new Simulation(ski, 0.01);   // program = -1 runs the codes in given[...]: here K a b
+        given.setInput("program", "-1");
+        double[] kab = {1, 1, 4, 20, 21};
+        for (int j = 0; j < kab.length; j++) given.setInput("given[" + j + "]", "" + kab[j]);
+        for (int i = 0; i < 5; i++) given.step();
+        is("ski runs given codes", given.value(ski.terminals.get(0).slot()) + " " + given.value(ski.terminals.get(1).slot())
+                + " stage " + given.value(ski.terminals.get(65).slot()), "20.0 0.0 stage 3.0");
+        String xorSrc = Files.readString(Path.of("examples/xor.ndl"));
+        SkiTerminal term = new SkiTerminal(() -> Compiler.check(skiSrc));
+        is("terminal defines", term.command("two = \\f x. f (f x)"), "  two defined (7 codes)");
+        is("terminal knows definitions", term.command(":defs"), "  two");
+        is("terminal free names", term.command("foo a"), "  mistake: 'foo' is not defined; free variables must be one letter, a to z");
+        is("terminal brackets", term.command("(\\x. x"), "  mistake: a ( is missing its )");
+        is("terminal one-letter names", term.command("f = \\x. x"), "  mistake: one-letter names are free letters; use a longer name");
+        is("terminal shows codes", SkiTerminal.show(new double[]{1, 2, 2, 11, 20}), "(λv1. λv2. v1) a");
+        is("terminal needs the machine", new SkiTerminal(() -> Compiler.check(xorSrc)).command("K a b"),
+                "  this terminal runs the SKI machine: open examples/ski.ndl in the editor");
+        same(ski, 12);
+        sameC(ski, 12);
+        sameC(nested, 2);
+        sameC(net("""
+            type Num = Float;
+            func fact(n: Num) -> (r: Num) { r = n < 2 ? 1 : n * fact(n - 1); }
+            func seven(n: Num) -> (r: Num) { r = 7; }
+            net Edge(t: Num, dt: Num, a: Num = 2.5, b: Num = -2.5) -> (f: Num, ra: Num, rb: Num, nan: Num, inf: Num,
+                    nz: Num, tiny: Num, big: Num, p1: Num, mn: Num, mx: Num, sg: Num, md: Num, c: Num, pi: Num, ts: Num) {
+                f = fact(a * 4); ra = round(a); rb = round(b); nan = 0 / 0; inf = -1 / 0; nz = -0 * 1;
+                tiny = 0.000123 * (t + 1); big = 12345678.9 * (t + 1); p1 = 1 ^ (0/0); mn = min(0/0, 1);
+                mx = max(-0 * 1, 0); sg = sign(b); md = -7 % 3; c = seven(1); pi = PI; ts = t * dt;
+            }"""), 20);
+
+        badArr("o = [1, 2][2];", "outside 0..1");
+        badArr("o = [1, 2][0.5];", "whole number");
+        badArr("o = sum([1, 2] + [1, 2, 3]);", "cannot be combined");
+        badArr("o = [1, 2];", "is one number but gets an array[2]");
+        badArr("o = p[0];", "is not an array");
+        badArr("let a = [a, a]; o = sum(a);", "cannot work out the size");
+        badArr("o = sum([1, [2]]);", "same size");
+        badArr("o = sum(i for i in 0..p);", "known before the program runs");
+        badArr("o = sum(i for i in 3..1);", "goes backwards");
+        badArr("o = Scale(v: [1, 2], k: 1).w[0];", "is an array[3] but gets an array[2]");
+        badArr("o = Scale(v: [1, 2, 3], k: 1).w[0];", "name the node with let first");
+        badArr("let c: Num[3] = [1, 2]; o = c[0];", "is an array[3] but gets an array[2]");
+        badArr("o = len(p);", "needs an array");
+        badArr("o = dot([1], [1, 2]);", "same size");
+        badArr("o = [1, 2][Add(x: 1)];", "must be a let first");
+        fails("net N(p: Float) -> (o: Float) { o = 1; } const C = p;", "known before");
+        fails("const C = 1; const C = 2; net N() -> (o: Float) { o = C; }", "defined twice");
+        fails("func f(x: Float) -> (r: Float[2]) { r = [x, x]; } net N() -> (o: Float) { o = 1; }", "not an array");
+        fails("net N(x: Float[-1]) -> (o: Float) { o = 1; }", "below 0");
+        fails("node A { out: y = [1][0]; } NET { A -> END }", "arrays need the new syntax");
+        try {
+            new Simulation(in, 1).setInput("x[0]", "[1][0]");
+            is("arrays not allowed in simulator inputs", false, true);
+        } catch (SimulationException e) { is("arrays not allowed in simulator inputs", e.getMessage().contains("cannot be used here"), true); }
+    }
+
+    /** The C program must print the same table as the simulator; maths functions may differ in the last bit. */
+    private static void sameC(Network n, int steps) throws Exception {
+        if (!cc) return;
+        Path dir = Files.createTempDirectory("ndlc"), src = dir.resolve("p.c"), exe = dir.resolve("p");
+        Files.writeString(src, CCompiler.toC(n));
+        Process b = new ProcessBuilder("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-O2", "-ffp-contract=off",
+                "-o", exe.toString(), src.toString(), "-lm", "-lpthread").redirectErrorStream(true).start();
+        String log = new String(b.getInputStream().readAllBytes());
+        is("C compiles without warnings " + log, b.waitFor(), 0);
+        String got = "";
+        if (Files.exists(exe)) {
+            Process p = new ProcessBuilder(exe.toString(), "--steps", "" + steps, "--dt", "0.01").redirectErrorStream(true).start();
+            got = new String(p.getInputStream().readAllBytes());
+            Files.delete(exe);
+        }
+        Files.delete(src);
+        Files.delete(dir);
+        Simulation s = new Simulation(n, 0.01);
+        StringBuilder head = new StringBuilder("t");
+        for (var o : n.terminals) head.append('\t').append(o.label());
+        String[] lines = got.split("\n");
+        boolean ok = lines.length == steps + 1 && lines[0].equals(head.toString());
+        for (int i = 0; ok && i < steps; i++) {
+            String[] cells = lines[i + 1].split("\t");
+            ok = cells.length == n.terminals.size() + 1 && Double.parseDouble(cells[0]) == s.time();
+            s.step();
+            for (int j = 0; ok && j < n.terminals.size(); j++) {
+                double c = Double.parseDouble(cells[j + 1]), w = s.value(n.terminals.get(j).slot());
+                ok = Double.compare(c, w) == 0 || Math.abs(c - w) <= 1e-12 * Math.max(1, Math.abs(w));
+            }
+        }
+        is("C equals simulator", ok ? "" : got, "");
+    }
+
+    private static final boolean cc = haveCc();
+
+    private static boolean haveCc() {
+        try { return new ProcessBuilder("cc", "--version").start().waitFor() == 0; } catch (Exception e) { return false; }
+    }
+
+    /** The compiled jar and the simulator must print the same text. */
+    private static void same(Network n, int steps) throws Exception {
+        Path jar = Files.createTempFile("ndl", ".jar");
+        Compiler.toJar(n, jar);
+        Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jar.toString(),
+                "--steps", "" + steps, "--dt", "0.01").redirectErrorStream(true).start();
+        String got = new String(p.getInputStream().readAllBytes());
+        Files.delete(jar);
+        Simulation s = new Simulation(n, 0.01);
+        StringBuilder want = new StringBuilder("t");
+        for (var o : n.terminals) want.append('\t').append(o.label());
+        want.append(System.lineSeparator());
+        for (int i = 0; i < steps; i++) {
+            want.append(s.time());
+            s.step();
+            for (var o : n.terminals) want.append('\t').append(s.value(o.slot()));
+            want.append(System.lineSeparator());
+        }
+        is("jar equals simulator", got, want.toString());
+    }
+
+    public static void main(String[] a) throws Exception {
+        is("netexamp c + a*b", out(file("netexamp.ndl"), Map.of("c", "5", "a", "3", "b", "4"), 1, 1), 17.0);
+        is("call form", out(file("ex.ndl"), Map.of(), 1, 1), 33.0);
+        is("eating", out(file("eating.ndl"), Map.of("wage_rate", "10"), 1, 1), 26.0);
+        is("economic", out(file("economic.ndl"), Map.of("wage_rate", "10"), 1, 1), 35.0);
+        for (String f : new String[]{"netexamp", "ex", "eating", "economic", "LCR"}) same(file(f + ".ndl"), 200);
+        for (String f : new String[]{"netexamp", "ex", "eating", "economic", "LCR"}) sameC(file(f + ".ndl"), 200);
+
+        // LCR against the same loop written by hand
+        double vc = 0, vr = 0, il = 0, dt = 0.001;
+        for (int k = 0; k < 500; k++) {
+            double vl = Math.sin(2.0 * 3.14159 * 50.0 * (k * dt)) - vr - vc;
+            il = il + (dt / 1) * vl;
+            vr = il; vc = vc + (dt / 1) * il;
+        }
+        is("LCR", out(file("LCR.ndl"), Map.of(), 500, dt), vc);
+
+        is("precedence", eval("2+3*4-6/2"), 11.0);
+        is("left to right", eval("10-3-2"), 5.0);
+        is("power", eval("-2^2 + 2^3^2"), 508.0);
+        is("logic", eval("x > 2 && !(x == 4) ? 1 : 0"), 1.0);
+        is("params by position", eval("(q) => (q*2)"), 6.0);
+        is("params by name, swapped", out(net("node A { in: a=7, b=2; out: y = (b,a) => a-b; } NET { A -> END }"), Map.of(), 1, 1), 5.0);
+        is("input formula of t", out(net("node A { in: x; out: y = x; } NET { A -> END }"), Map.of("x", "t*2"), 4, 0.5), 3.0);
+        Network fact = net("FUNC { f = (n) => (n < 2 ? 1 : n * f(n-1)); } node A { in: n=5; out: y = f(n); } NET { A -> END }");
+        is("recursion", out(fact, Map.of(), 1, 1), 120.0);
+        Network mix = net("FUNC { k = 2; f(x) => x % 3 + k; } node A { in: t, dt; out: a = f(t)+(-2)^2, b = min(t,dt)-PI; } NET { a:A -> END; b:A -> END }");
+        same(mix, 50);
+        same(net("node A { in: x_prev; out: x_next = x_prev + 1; } NET { A -> END }"), 5);
+        Network cast = net("node A { out: p = 10; } node B { out: q = 3; } node C { in: x,y; out: z = x-y; } NET { A -> (y) C; B -> (x) C; C -> return }");
+        is("cast", out(cast, Map.of(), 1, 1), -7.0);
+
+        fails("node A { out: y = z; } NET { A -> END }", "unknown name 'z'");
+        fails("node A { out: y = 1; } NET { A -> B }", "no node called 'B'");
+        fails("node A { out: y = max(1); } NET { A -> END }", "needs 2 values");
+        fails("node A { out: y = 1 } NET { A -> END }", "expected ';'");
+        fails("node A { out: y = 1; }", "no NET block");
+        fails("node A { out: y = 1; } node A { out: y = 1; } NET { A -> END }", "defined twice");
+        fails("node A { out: y = 1; } node B { out: z = 1; } NET { A -> B }", "no free input");
+        fails("/* open", "never closed");
+        fails("node A { out: y = " + "(".repeat(200000), "nested too deeply");
+        fails("", "no NET block");
+        try {
+            out(net("FUNC { f = (n) => f(n+1); } node A { out: y = f(1); } NET { A -> END }"), Map.of(), 1, 1);
+            is("endless recursion stops", false, true);
+        } catch (SimulationException e) { is("endless recursion stops", true, true); }
+        // two mistakes in two blocks are both reported
+        is("recovery", Compiler.check("node A { oops } node B { oops } NET { }").diags().stream().filter(Diag::isError).count(), 2L);
+
+        newSyntax();
+        nested();
+        arrays();
+        System.out.println(count - bad + " of " + count + " checks passed");
+        System.exit(bad == 0 ? 0 : 1);
+    }
+}

@@ -1,0 +1,69 @@
+package ndl;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** Splits text into tokens. It never fails; unknown text becomes a BAD token. */
+public final class Lexer {
+    private static final Set<String> TWO = Set.of("..", "=>", "->", "<=", ">=", "==", "!=", "&&", "||");
+    private static final String ONE = "{}[]():;,.=+-*/%^<>!?";
+
+    private final String src;
+    private int pos, line = 1, lineStart;
+    private final List<Token> out = new ArrayList<>();
+
+    private Lexer(String src) { this.src = src; }
+
+    /** All tokens, including comments (the editor colours those). */
+    public static List<Token> scan(String src) { return new Lexer(src).run(); }
+
+    private char at(int i) { return i < src.length() ? src.charAt(i) : 0; }
+
+    private List<Token> run() {
+        while (pos < src.length()) {
+            char c = at(pos);
+            if (Character.isWhitespace(c)) {
+                if (c == '\n') { line++; lineStart = pos + 1; }
+                pos++;
+            } else if (c == '/' && at(pos + 1) == '/') {
+                int e = src.indexOf('\n', pos);
+                add(Token.Kind.COMMENT, e < 0 ? src.length() : e);
+            } else if (c == '/' && at(pos + 1) == '*') {
+                int e = src.indexOf("*/", pos + 2);
+                if (e < 0) add(Token.Kind.BAD, src.length());
+                else add(Token.Kind.COMMENT, e + 2);
+            } else if (Character.isLetter(c) || c == '_') {
+                int e = pos;
+                while (Character.isLetterOrDigit(at(e)) || at(e) == '_') e++;
+                add(Token.Kind.IDENT, e);
+            } else if (digit(c) || c == '.' && digit(at(pos + 1))) {
+                int e = pos;
+                while (digit(at(e))) e++;
+                if (at(e) == '.' && at(e + 1) != '.') { e++; while (digit(at(e))) e++; }
+                if (at(e) == 'e' || at(e) == 'E') {
+                    int x = e + 1;
+                    if (at(x) == '+' || at(x) == '-') x++;
+                    if (digit(at(x))) { while (digit(at(x))) x++; e = x; }
+                }
+                boolean finite = Double.isFinite(Double.parseDouble(src.substring(pos, e)));
+                add(finite ? Token.Kind.NUMBER : Token.Kind.BAD, e);
+            } else if (pos + 1 < src.length() && TWO.contains(src.substring(pos, pos + 2))) {
+                add(Token.Kind.SYMBOL, pos + 2);
+            } else {
+                add(ONE.indexOf(c) >= 0 ? Token.Kind.SYMBOL : Token.Kind.BAD, pos + 1);
+            }
+        }
+        add(Token.Kind.EOF, pos);
+        return out;
+    }
+
+    private static boolean digit(char c) { return c >= '0' && c <= '9'; }
+
+    private void add(Token.Kind kind, int end) {
+        String text = src.substring(pos, end);
+        out.add(new Token(kind, text, line, pos - lineStart + 1, pos, end));
+        for (int i = pos; i < end; i++) if (src.charAt(i) == '\n') { line++; lineStart = i + 1; }
+        pos = end;
+    }
+}

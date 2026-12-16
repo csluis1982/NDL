@@ -1,0 +1,72 @@
+// ============================================================================
+// Economic Choice Network: 4 Eating Options
+// (Restaurant A, Restaurant B, Delivery, Self-Cooked)
+// ============================================================================
+
+// 1. Budget and Time Allocator (Root Source Node)
+node Consumer_Agent {
+    in: budget_m, time_t, wage_rate;
+    out: wage = (wage_rate) => (wage_rate);
+}
+
+// 2. Choice 1: Restaurant A (High cost, fine experience)
+// Parameters: base_utility = 85.0, price = 50.0, dining_time = 1.5h
+node Restaurant_A {
+    in: wage;
+    out: surplus_a = (wage) => (85.0 - (50.0 + wage * 1.5));
+}
+
+// 3. Choice 2: Restaurant B (Moderate cost, casual dining)
+// Parameters: base_utility = 55.0, price = 20.0, dining_time = 1.0h
+node Restaurant_B {
+    in: wage;
+    out: surplus_b = (wage) => (55.0 - (20.0 + wage * 1.0));
+}
+
+// 4. Choice 3: Delivery (Meal fee + delivery surcharge, minimal prep time)
+// Parameters: base_utility = 50.0, price = 25.0, dining_time = 0.2h
+node Delivery {
+    in: wage;
+    out: surplus_d = (wage) => (50.0 - (25.0 + wage * 0.2));
+}
+
+// 5. Choice 4: Self-Cooked (Low raw grocery cost, high labor/prep time)
+// Parameters: base_utility = 45.0, price = 7.0, prep_time = 1.2h
+node Self_Cooked {
+    in: wage;
+    out: surplus_s = (wage) => (45.0 - (7.0 + wage * 1.2));
+}
+
+// 6. Optimal Payoff Comparator / Utility Engine
+node Decision_Engine {
+    in: surplus_a, surplus_b, surplus_d, surplus_s;
+    out: best_surplus = (surplus_a, surplus_b, surplus_d, surplus_s) => (
+        max(max(surplus_a, surplus_b), max(surplus_d, surplus_s))
+    );
+}
+
+// Global reusable mathematical morphisms
+FUNC {
+    def wage, price, time_spent, base_utility;
+    cost_function = (price, time_spent, wage) => (price + wage * time_spent);
+    net_surplus   = (base_utility, price, time_spent, wage) => (base_utility - (price + wage * time_spent));
+    max2          = (x, y) => ((x > y) ? x : y);
+}
+
+// Network Topology & Morphism Routing Channels
+NET {
+    // Distribute wage rate to all four competing options
+    wage:Consumer_Agent -> Restaurant_A
+    wage:Consumer_Agent -> Restaurant_B
+    wage:Consumer_Agent -> Delivery
+    wage:Consumer_Agent -> Self_Cooked
+
+    // Route calculated consumer surpluses to Decision_Engine
+    surplus_a:Restaurant_A -> Decision_Engine
+    surplus_b:Restaurant_B -> Decision_Engine
+    surplus_d:Delivery     -> Decision_Engine
+    surplus_s:Self_Cooked  -> Decision_Engine
+
+    // Output optimal result to terminal return
+    best_surplus:Decision_Engine -> return
+}

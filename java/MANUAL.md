@@ -1,0 +1,863 @@
+# NDL: a beginner's manual
+
+NDL (Network Description Language) describes a **network**: boxes that do a small
+calculation, joined by wires that carry numbers from one box to the next. You write the
+network as text, NDL draws it as a graph, and then runs it **step by step**, like a clock
+ticking. In every step each box takes the numbers on its input wires and works out new
+numbers for its output wires.
+
+That makes NDL good at things that change over time:
+
+- electric circuits (`examples/LCR.ndl`)
+- a ball falling, a tank filling, money growing in a bank
+- sorting networks (`examples/sort8.ndl`)
+- small economic models (`examples/economic.ndl`)
+- neural networks that learn while they run (`examples/xor.ndl`)
+
+You need no programming experience. If you can write `y = 2 * x + 1`, you can write NDL.
+
+**Contents**
+
+1. [Starting NDL](#1-starting-ndl)
+2. [Your first program](#2-your-first-program)
+3. [Numbers and maths](#3-numbers-and-maths)
+4. [Nodes: the boxes](#4-nodes-the-boxes)
+5. [Nets: joining the boxes](#5-nets-joining-the-boxes)
+6. [Time and loops](#6-time-and-loops)
+7. [Funcs: reusable formulas](#7-funcs-reusable-formulas)
+8. [Nets inside nets](#8-nets-inside-nets)
+9. [Arrays: many numbers at once](#9-arrays-many-numbers-at-once)
+10. [The simulator window](#10-the-simulator-window)
+11. [The command line, runnable jars and C](#11-the-command-line-runnable-jars-and-c)
+12. [Larger examples](#12-larger-examples)
+13. [Error messages](#13-error-messages)
+14. [Cheat sheet](#14-cheat-sheet)
+
+---
+
+## 1. Starting NDL
+
+NDL needs Java 17 or newer (a JDK, which includes `javac`). In the `java` folder:
+
+```bash
+./build.sh
+```
+
+```bash
+java -jar build/ndl.jar
+```
+
+The first command builds NDL and the second opens the editor. To open a file straight away, add its name:
+
+```bash
+java -jar build/ndl.jar examples/xor.ndl
+```
+
+The window has the **text** on the left and the **simulator** on the right. The keys you will use most:
+
+| Key | What it does |
+|---|---|
+| F7 | Check the program for mistakes |
+| F5 | Load the program into the simulator |
+| F6 | Run or pause |
+| F8 | Run one step |
+| Shift+F5 | Go back to the start |
+| F11 | Show the graph in the whole window |
+
+Mistakes are underlined while you type. The list of problems below the text is clickable:
+a click jumps to the line.
+
+## 2. Your first program
+
+Type this into the editor (or use File → New first):
+
+```ndl
+// My first network: it adds two numbers.
+type Num = Float;
+
+node Add(x: Num, y: Num) -> (sum: Num) {
+    sum = x + y;
+}
+
+net First(a: Num, b: Num) -> (result: Num) {
+    let adder = Add(x: a, y: b);
+    result = adder;
+}
+```
+
+Press **F5**, then **F8**. The graph shows one box, `adder: Add`, with two wires going in and
+one coming out. In the table of inputs, change `a` to `3` and `b` to `4`, press F8 again,
+and `result` becomes `7`.
+
+Line by line:
+
+- `// ...` is a **comment**. NDL ignores everything from `//` to the end of the line.
+  Longer comments go between `/*` and `*/`.
+- `type Num = Float;` gives the name `Num` to `Float`, NDL's only kind of value: a number
+  such as `3`, `-0.5` or `6.02e23`. You could write `Float` everywhere instead, but `Num` is shorter.
+- `node Add(x: Num, y: Num) -> (sum: Num) { ... }` describes a **kind of box**. It has two
+  inputs, `x` and `y`, and one output, `sum`. Inside the braces, each output gets a formula.
+- `net First(a: Num, b: Num) -> (result: Num) { ... }` is the **network** itself. Its inputs
+  `a` and `b` are numbers that you set from outside. Its output `result` is what gets shown and plotted.
+- `let adder = Add(x: a, y: b);` makes one box of kind `Add` and calls it `adder`. The
+  wire from `a` goes into its input `x`, and the wire from `b` into `y`.
+- `result = adder;` sends the box's output to the net's output.
+
+Every line inside braces ends with a **semicolon** `;`.
+
+> **Tip.** A file can describe several nets. The **last** one in the file is the one that runs.
+
+## 3. Numbers and maths
+
+Formulas look like school maths:
+
+| You write | Meaning |
+|---|---|
+| `a + b`, `a - b`, `a * b`, `a / b` | the usual four |
+| `a % b` | remainder: `7 % 3` is `1` |
+| `a ^ b` | power: `2 ^ 10` is `1024` |
+| `-a` | minus |
+| `(a + b) * c` | brackets come first |
+
+`^` comes first, then `*` `/` `%`, then `+` `-`. So `1 + 2 * 3 ^ 2` is `19`. Be careful:
+`-2 ^ 2` is `-4`, because the power comes before the minus. Write `(-2) ^ 2` for `4`.
+
+**True and false are numbers.** A comparison gives `1` for true and `0` for false:
+
+| You write | Meaning |
+|---|---|
+| `a == b`, `a != b` | equal, not equal |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | smaller, bigger |
+| `a && b`, `a \|\| b`, `!a` | and, or, not (any number except 0 counts as true) |
+| `test ? yes : no` | if `test` is true then `yes`, otherwise `no` |
+
+For example, `x > 0 ? x : -x` is the size of `x` without its sign.
+
+**Built-in functions:**
+
+| Function | Meaning |
+|---|---|
+| `sin cos tan` | angles in radians |
+| `asin acos atan` | the reverse of those |
+| `exp log` | e to the power, natural logarithm |
+| `sqrt abs` | square root, size without sign |
+| `tanh` | an S-shaped curve from -1 to 1 |
+| `floor ceil round` | round down, up, to nearest |
+| `sign` | -1, 0 or 1 |
+| `min(a, b) max(a, b) pow(a, b)` | smaller, bigger, `a ^ b` |
+| `PI` | 3.14159... |
+
+Something like `0 / 0` doesn't stop the program. It gives **NaN** ("not a number"),
+and the simulator's status line warns you about it.
+
+## 4. Nodes: the boxes
+
+A node describes a kind of box. Each use of it makes a new, separate box.
+
+```ndl
+type Num = Float;
+
+// A rectangle: two inputs, two outputs.
+node Rectangle(width: Num, height: Num = 1) -> (area: Num, border: Num) {
+    area   = width * height;
+    border = 2 * (width + height);
+}
+
+net Garden(w: Num = 4) -> (grass: Num, fence: Num) {
+    let lawn = Rectangle(width: w, height: 3);
+    let path = Rectangle(width: w);           // height is 1, its default
+    grass = lawn.area - path.area;
+    fence = lawn.border;
+}
+```
+
+- **Inputs always have names** when you use a node: `Rectangle(width: w, height: 3)`.
+  The order doesn't matter.
+- **Defaults.** `height: Num = 1` means you may leave `height` out. A default must be a plain number.
+- **Several outputs.** With more than one output, pick one with a dot: `lawn.area`.
+  With exactly one output, the name of the box is enough, as in `result = adder;` in section 2.
+- A node's formulas can only use its own inputs, numbers, and funcs (section 7).
+  They cannot use other nodes. Joining boxes is the net's job.
+
+## 5. Nets: joining the boxes
+
+A net has inputs, outputs, and lines inside braces. Each line is one of two things:
+
+- `let name = formula;` gives a name to a box or a value, and puts it in the graph.
+- `output = formula;` sets an output. Every output must be set exactly once.
+
+The formula on the right can be anything: a node, maths, or a mix of both:
+
+```ndl
+type Num = Float;
+
+node Add(x: Num, y: Num) -> (sum: Num) { sum = x + y; }
+
+net Mix(p: Num, q: Num) -> (out: Num) {
+    let s = Add(x: p, y: q);
+    let doubled = s * 2;                           // maths gets a box of its own
+    out = doubled + Add(x: s, y: 10) - max(p, q);   // a node used in the middle of maths
+}
+```
+
+**Net inputs** are numbers you set yourself: in the simulator's input table, or on the
+command line. They start at `1`, or at their default if they have one (`p: Num = 5`).
+
+Two input names are special: **`t`** is the time and **`dt`** is the length of one step.
+NDL fills them in for you, as the next section explains.
+
+## 6. Time and loops
+
+The simulator runs the whole net once per **step**. Time starts at `t = 0`, and each step
+adds `dt` (0.001 unless you change it).
+
+So far each step forgot the one before. The interesting part of NDL is **memory**:
+
+> **A line that uses its own name, or a name defined further down, reads the value from
+> the step before.** In the very first step that value is `0`.
+
+That is all you need for counters, sums, and anything that grows or decays:
+
+```ndl
+net Counter() -> (count: Float) {
+    let n = n + 1;      // n from the step before, plus 1
+    count = n;
+}
+```
+
+Step 1 gives 1, step 2 gives 2, and so on. In the graph, a wire that carries a value from the
+step before is drawn **dashed**.
+
+### Starting somewhere other than 0
+
+To start from another value, check whether this is the first step, when `t` is 0:
+
+```ndl
+// Money in the bank: starts at 100, grows 5% each step.
+net Bank(t: Float, dt: Float) -> (balance: Float) {
+    let first = t < dt / 2;           // true only in the first step
+    let money = first ? 100 : money * 1.05;
+    balance = money;
+}
+```
+
+### Things that change smoothly: a bouncing ball
+
+Physics says the speed changes by `-g * dt` each step, and the height changes by
+`speed * dt`. This is called *Euler's method*, and NDL is made for it:
+
+```ndl
+type Num = Float;
+
+net Ball(t: Num, dt: Num, g: Num = 9.81, bounce: Num = 0.8) -> (height: Num) {
+    let first = t < dt / 2;
+    let v = first ? 0  : (y < 0 && v < 0 ? -v * bounce : v - g * dt);
+    let y = first ? 10 : y + v * dt;
+    height = y;
+}
+```
+
+Load it, set the time step to `0.01`, and press F6. The plot shows the ball dropping from
+10 m and bouncing lower each time. `v` uses `y`, which is defined below it, so `v` reads
+the height from the step before.
+
+`examples/LCR.ndl` uses exactly this idea for an electric circuit.
+
+> **Warning: "used before this line".** If you use a later name by accident, and there is no
+> real loop, NDL warns you. Move the line up and the warning goes away.
+
+## 7. Funcs: reusable formulas
+
+A **func** is a formula with a name. Unlike a node, it isn't a box in the graph. You
+call it inside formulas, with the values **in order** and without names:
+
+```ndl
+type Num = Float;
+
+func hypot(a: Num, b: Num) -> (c: Num) { c = sqrt(a * a + b * b); }
+
+// A func may call itself.
+func fact(n: Num) -> (r: Num) { r = n < 2 ? 1 : n * fact(n - 1); }
+
+net Demo() -> (diagonal: Num, ways: Num) {
+    diagonal = hypot(3, 4);   // 5
+    ways = fact(5);           // 120
+}
+```
+
+**Node or func?** Use a node when you want a box in the graph, with its own wires,
+several outputs, or memory between steps. Use a func for plain maths that you use in many places.
+
+## 8. Nets inside nets
+
+A net can be used just like a node. Each use is a separate copy **with its own memory**:
+
+```ndl
+type Num = Float;
+
+// Follows its input slowly: a smoothing filter.
+net Smooth(x: Num, k: Num = 0.05) -> (y: Num) {
+    let s = s + k * (x - s);
+    y = s;
+}
+
+net Signals(t: Num) -> (raw: Num, slow: Num, slower: Num) {
+    let square = sign(sin(2 * PI * t));   // jumps between -1 and 1
+    raw    = square;
+    slow   = Smooth(x: square);
+    slower = Smooth(x: square, k: 0.005);
+}
+```
+
+Each `Smooth` has its own `s`, so the two curves on the plot are different.
+
+In the graph a nested net is drawn as one box. A net cannot contain itself.
+
+**More:**
+
+- **Short names:** `net A Sort4(...)` can be called by either `A` or `Sort4`.
+- **A whole net as an input:** `net Merge(a: net A, b: net A)`. See `examples/sort8.ndl`.
+
+## 9. Arrays: many numbers at once
+
+When you have many numbers of the same kind, such as the readings of ten sensors, or the
+weights of a neuron, an **array** saves you writing them out one by one.
+
+### Making arrays
+
+```ndl
+const N = 4;     // a number known before the program runs
+
+net Arrays() -> (out: Float) {
+    let a = [5, 7, 9];                     // three numbers
+    let squares = [i * i for i in 0..N];   // 0, 1, 4, 9
+    let grid = [[1, 2], [3, 4]];           // two rows of two
+    out = a[0] + squares[3] + grid[1][0];  // 5 + 9 + 3 = 17
+}
+```
+
+- **Counting starts at 0.** `a[0]` is the first element, and `a[2]` the last of three.
+- `[formula for i in 0..N]` makes an array by working out the formula for
+  `i = 0, 1, ..., N-1`. The end, `N`, is **left out**.
+- `const` names a number that never changes. Sizes and ranges must be known before the program runs.
+
+### Array types
+
+Write the size after the type: `Num[3]` is three numbers, and `Num[2][3]` is two rows of three.
+Inputs and outputs can be arrays:
+
+```ndl
+type Num = Float;
+
+node Scale(v: Num[3], k: Num) -> (w: Num[3]) {
+    w = v * k;                       // every element times k
+}
+
+net Vectors(x: Num[3]) -> (big: Num[3], total: Num) {
+    let s = Scale(v: x, k: 10);
+    big = s.w;
+    total = sum(x);
+}
+```
+
+From outside, the elements have numbered names: `x[0]`, `x[1]`, `x[2]`, and `big[0]`
+and so on. That is what you see in the input table and the plot.
+
+### Maths on whole arrays
+
+Maths works **element by element**. `[1, 2, 3] + [10, 20, 30]` is `[11, 22, 33]`, and
+`[1, 2, 3] * 2` is `[2, 4, 6]`. Functions too: `abs([-1, 2])` is `[1, 2]`. Two arrays must be the same size.
+
+These turn an array into one number:
+
+| You write | Gives |
+|---|---|
+| `sum(a)`, `prod(a)` | all elements added, or multiplied |
+| `min(a)`, `max(a)` | the smallest, the biggest |
+| `len(a)` | how many elements |
+| `dot(a, b)` | `a[0]*b[0] + a[1]*b[1] + ...` |
+| `sum(x[i] * w[i] for i in 0..N)` | short for `sum([x[i] * w[i] for i in 0..N])` |
+
+### Arrays that remember
+
+Memory works for arrays exactly as in section 6. This keeps the last five values of a signal
+and gives their average:
+
+```ndl
+type Num = Float;
+
+net Average(t: Num) -> (now: Num, average: Num) {
+    let x = sin(t * 20);
+    // past[0] is this step's value; past[i] is the value from i steps ago.
+    let past: Num[5] = [i == 0 ? x : past[i - 1] for i in 0..5];
+    now = x;
+    average = sum(past) / 5;
+}
+```
+
+Because the line uses its own name, `past[i - 1]` is the value from the step before, so the
+values move one place along each step. In the graph, each of those reads shows up as a small
+box called `past[0] before`, `past[1] before`, and so on.
+
+`let past: Num[5] = ...` states the size. NDL can usually work it out by itself, and
+tells you when it can't.
+
+### An index that changes while running
+
+`a[i]` normally needs an `i` known in advance. You can also use a value that changes while
+running, such as a let. Then the element is chosen anew each step:
+
+```ndl
+net Cycle(t: Float, dt: Float) -> (light: Float) {
+    let k = round(t / dt) % 3;      // 0, 1, 2, 0, 1, 2, ...
+    light = [10, 20, 30][k];
+}
+```
+
+An index outside the array gives NaN.
+
+### Arrays of boxes
+
+A `for` around a node makes one box per element:
+
+```ndl
+type Num = Float;
+
+node Neuron(x: Num[2], w: Num[2], b: Num) -> (y: Num) {
+    y = tanh(dot(x, w) + b);
+}
+
+net Layer(input: Num[2]) -> (out: Num[3]) {
+    let w = [[1, -1], [0.5, 0.5], [-2, 1]];
+    let layer = [Neuron(x: input, w: w[j], b: 0) for j in 0..3];
+    out = layer.y;                  // the output y of every neuron
+}
+```
+
+The graph shows three boxes, `layer[0]`, `layer[1]` and `layer[2]`.
+
+## 10. The simulator window
+
+After **F5** the right side shows:
+
+- **The graph** at the top: the boxes and wires. Use the mouse wheel to zoom, drag to
+  move, and double-click to fit. Dashed wires carry values from the step before. F11 or
+  **Full graph** gives it the whole window.
+- **The plot**: the net's outputs over time.
+- **The input table** (bottom left). Type a number, or a **formula of `t`**, such as `sin(t)`
+  or `t > 1 ? 5 : 0`. That turns an input into a signal that changes over time.
+- **The signal table** (bottom right): the current value on every wire.
+- **The toolbar**: Run/Pause, Step, Reset, the time step `dt`, and how many steps to run
+  between screen updates ("Steps per frame"). Raise that to run long simulations faster.
+
+The status line shows the step number and the time.
+
+## 11. The command line, runnable jars and C
+
+You don't need the window to run a program:
+
+```bash
+java -jar build/ndl.jar check examples/xor.ndl
+```
+
+```bash
+java -jar build/ndl.jar run examples/LCR.ndl --steps 1000 --dt 0.001 R=2 "L=0.1"
+```
+
+`run` prints one row per step: the time, then each output, separated by tabs. Set inputs
+with `name=value`, where the value may be a formula of `t` (`"p=sin(t)"`). Quote names that
+contain brackets: `"x[0]=3"`. The tab-separated output pastes straight into a spreadsheet.
+
+**Making a program that runs by itself.** F9 in the editor, or:
+
+```bash
+java -jar build/ndl.jar compile examples/xor.ndl xor.jar
+```
+
+```bash
+java -jar xor.jar --steps 20000
+```
+
+The jar needs only Java, not NDL. Its inputs take plain numbers, not formulas.
+Shift+F9, or `compile` with an `out.java` name, writes the Java source instead.
+
+**Seeing your network as C.** Press F12 (Compile > Show C Code) and the right side of the
+editor switches to a **C code** tab that shows your program as C. It follows you as you type.
+While the program has a mistake it keeps the last C that worked and says so in red. F12 again
+goes back to the simulator.
+
+To keep the C, press Ctrl+F9 or use `compile` with an `out.c` name, which writes the
+network as one plain C program:
+
+```bash
+java -jar build/ndl.jar compile examples/xor.ndl xor.c
+```
+
+```bash
+cc -O2 -ffp-contract=off -o xor xor.c -lm -lpthread
+```
+
+```bash
+./xor --steps 20000 | tail -1
+```
+
+The C file is meant to be read, so it is laid out like your network:
+
+- `v[...]` holds every value in the network, one slot each.
+- Each node becomes a function `n0`, `n1`, ... with a comment giving its name. It reads its
+  inputs into `x0`, `x1`, ... and writes its outputs into `v`.
+- Each `func` you call becomes `f0`, `f1`, ..., with its NDL name in a comment.
+- `step()` calls the nodes in order, and `run()` prints one row per step.
+
+It takes the same `--steps`, `--dt` and `name=number` options as the jar, and prints the same
+table as the simulator. Only results of `exp`, `sin`, `log` and the like may differ, in the last
+of their 17 digits, because C's maths library rounds a few of them differently from Java's.
+
+## 12. Larger examples
+
+All of these are in the `examples` folder.
+
+- **`LCR.ndl`**: a coil, a resistor and a capacitor driven by an AC voltage. The
+  current and voltages form a loop, and the plot shows the capacitor voltage ringing.
+- **`economic.ndl`**: a person choosing between restaurant, delivery and cooking.
+  Change `wage_rate` and see which choice wins.
+- **`sort8.ndl`**: eight numbers sorted by a network of compare-and-swap boxes. Nets inside nets.
+- **`triangle.ndl`**: the multiplication table of the six symmetries of a triangle, one row per step.
+- **`xor.ndl`**: a neural network that **learns** while it runs.
+- **`xor_check.lmb`**: a lambdac program that checks the trained network on every input,
+  and the code the SKI machine compiles.
+- **`lambda.ndl`**: a compiler from lambda calculus to S, K, I combinators, one rewrite per step.
+  `ski.awk` prints its answer as text.
+- **`ski.ndl`**: an SKI machine: it compiles a lambda program and then runs it.
+- **`ski_term.sh`**: a terminal where you type lambda terms and watch `ski.ndl` run them.
+
+### The neural network, explained
+
+XOR is "one or the other, but not both": it gives 1 for (0,1) and (1,0), and 0 for
+(0,0) and (1,1). No single neuron can learn it, but two layers can. `xor.ndl` has 2
+inputs, 3 hidden neurons and 1 output neuron. Each step does three things:
+
+1. **Choose an example.** `k = round(t / dt) % 4` counts 0, 1, 2, 3, 0, ...
+   and `x = X[k]` picks the inputs.
+2. **Forward.** Each neuron adds its inputs times its weights, then squashes the result
+   between 0 and 1 with `sigmoid`.
+3. **Backward and learn.** `d_o` measures how wrong the output was, and `d_h` shares
+   the blame among the hidden neurons. Then every weight moves a little the other way:
+   `w2 - RATE * d_o * h`. Because the weights are lets that use themselves, each step
+   learns on top of the step before.
+
+Run it with `--steps 20000` and watch `loss` fall towards 0, while `out[0]` to `out[3]` go to 0, 1, 1, 0.
+In the editor, set "Steps per frame" to 100 or more.
+
+Things to try: change `H` (the number of hidden neurons) or `RATE`, or teach it AND or
+OR by changing `Y`.
+
+### Checking the trained network with lambdac
+
+A low `loss` suggests the network has learned XOR, but it isn't a proof. A proof checks
+**every** input. With only four inputs, a computer can simply try them all. The file
+`examples/xor_check.lmb` does that in **lambdac**, a separate lambda calculus compiler (in
+`/home/guest/lambda/lambdac`), and goes a little further.
+
+**Step 1: get the trained weights out of NDL.** The weights are lets inside the net, so
+make them outputs too. In a copy of `xor.ndl`, change the net's first line and the line `out = guess;`:
+
+```
+net XOR(t: Num, dt: Num) -> (loss: Num, out: Num[4], W1: Num[H][2], B1: Num[H], W2: Num[H], B2: Num) {
+    ...
+    out = guess; W1 = w1; B1 = b1; W2 = w2; B2 = b2;
+```
+
+Then run 20000 steps and look at the last line:
+
+```bash
+java -jar build/ndl.jar run my_xor.ndl --steps 20000 | tail -1
+```
+
+**Step 2: write the network in lambdac.** `xor_check.lmb` holds those numbers, and the same
+formulas as `xor.ndl`:
+
+```haskell
+hidden j x y = sigmoid (w1 j 0 * x + w1 j 1 * y + b1 j);
+net x y = sigmoid (w2 0 * hidden 0 x y + w2 1 * hidden 1 x y + w2 2 * hidden 2 x y + b2);
+answer x y = if net x y > 0.5 then 1 else 0;
+```
+
+**Step 3: run it.** From the `java` folder:
+
+```bash
+/home/guest/lambda/lambdac/lambdac -T all -r examples/xor_check.lmb
+```
+
+`-T all` builds the program twice, as C and as assembly, and runs both. Each part prints
+`1` for true and `0` for false:
+
+| It asks | Answer | What it means |
+|---|---|---|
+| the four outputs | 0.011, 0.987, 0.990, 0.010 | the same numbers NDL printed, so both programs compute the same network |
+| for all x, y in {0,1}: answer(x, y) ⟷ xor(x, y) | 1 | the network is right on **every** input |
+| closest any answer comes to 0.5 | 0.487 | every answer is confident, none is a near miss |
+| still right if each input is off by up to 0.2? | 1 | small noise on the inputs doesn't fool it |
+| how many of the 16 functions of two bits one neuron can compute | 14 | everything except two |
+| can one neuron compute XOR? XNOR? | 0, 0 | XOR **needs** the hidden layer |
+| does the trained network compute XOR? | 1 | and this network has one |
+
+The "for all" questions are **quantifiers**. `forallBit p` asks whether `p` holds for both 0
+and 1. Nesting two of them covers all four inputs. The last part goes one level higher: it
+quantifies over the 16 possible **functions** of two bits, so it is a small piece of
+second-order logic. That only works because everything here is finite: 4 inputs, 16
+functions, and weights from −2 to 2. For weights of any size, the end of the file has a
+four-line proof that one neuron can never compute XOR.
+
+> **After retraining.** The weights in `xor_check.lmb` are copied by hand. If you change
+> `xor.ndl` and train again, repeat step 1 and paste the new numbers into `w1`, `b1`, `w2`
+> and `b2`. If you change `H`, also change `w1`, `b1`, `w2` and `net`, which are written for 3 hidden neurons.
+
+### A lambda calculus compiler
+
+`lambda.ndl` turns lambda terms into the combinators **S**, **K** and **I**, which need no
+variables at all. A network has no strings or trees, so the term is an array of numbers in
+prefix order (each `APP` is followed by the function, then the argument), and variables are
+**de Bruijn** numbers: `V0` is the variable of the nearest `λ`, `V0 + 1` the next one out.
+
+| Lambda term | As an array |
+|---|---|
+| `λx. x` | `[LAM, V0]` |
+| `λx. λy. x` | `[LAM, LAM, V0 + 1]` |
+| `λf. λx. f (f x)` | `[LAM, LAM, APP, V0 + 1, APP, V0 + 1, V0]` |
+
+The array is a `let` that uses the step before (`let a = start ? ... : next;`), so it changes
+over time, like the weights in `xor.ndl`. Each step finds the **last** `λ`. Its body has no `λ`
+left, so one of four rules fits:
+
+| Body of the last λ | Becomes |
+|---|---|
+| just `V0` | `I` |
+| no `V0` in it | `K` and the body, with every variable one lower |
+| `M V0`, no `V0` in `M` | `M`, with every variable one lower |
+| anything else, `M N` | `S (λ. M) (λ. N)` |
+
+Each rule is a copy of the array with a shift around the `λ`, written as one big comprehension.
+When no `λ` is left, `done` turns 1. The input `term` picks one of seven examples:
+
+```bash
+java -jar build/ndl.jar run examples/lambda.ndl --steps 20 term=3 | awk -f examples/ski.awk
+```
+
+prints `S (S (K S) K) I`, the Church numeral two. Leave out the `awk` part to watch the array
+being rewritten step by step (codes: 1 = APP, 2 = LAM, 3 = S, 4 = K, 5 = I, 10 = V0, ...).
+
+| term | Lambda | Compiled |
+|---|---|---|
+| 0 | `λx. x` | `I` |
+| 1 | `λx. λy. x` | `K` |
+| 2 | `λx. λy. λz. x z (y z)` | `S` |
+| 3 | `λf. λx. f (f x)` | `S (S (K S) K) I` |
+| 4 | `λx. x x` | `S I I` |
+| 5 | `λf. λg. λx. f (g x)` | `S (K S) K` |
+| 6 | `λf. λx. λy. f y x` | `S (S (K S) (S (K K) S)) (K K)` |
+
+To compile your own term, add a row to `examples` (pad it with `0` to 10 codes, or raise `L`)
+and choose it with `term`. If `full` turns 1, the term ran out of room: raise `N`.
+
+### An SKI machine
+
+`ski.ndl` takes the compiler one step further: it compiles a lambda term, then **runs** the
+combinators. The program can use letters (`a`, `b`, `c`, `f`, `g`, `x`, `y`) that stand for
+themselves, so you can see what a term does: `two f x` should give `f (f x)`.
+
+Each step does one thing. While a `λ` is left it compiles, exactly as `lambda.ndl` does
+(`stage` is 1). Then it reduces (`stage` is 2), with three rules:
+
+| Combinator | Rule |
+|---|---|
+| `I` | `I p` → `p` |
+| `K` | `K p q` → `p` |
+| `S` | `S p q r` → `p r (q r)` |
+
+It always reduces the **leftmost outermost** redex first (normal order), so it finds the
+answer whenever there is one. In the array that is easy to find: a combinator's arguments are
+the `APP`s just before it (`APP APP K p q` is `(K p) q`), so a redex starts `arity` places
+before its combinator, and the one that starts first wins. When nothing is left to reduce,
+`stage` turns 3.
+
+```bash
+java -jar build/ndl.jar run examples/ski.ndl --steps 50 program=6 | awk -f examples/ski.awk
+```
+
+prints `f (f (f (f x)))`: two applied to two is four. Add `-v all=1` after `awk` to see
+every step, from the lambda term through the combinators to the answer.
+
+| program | Term | Answer | Steps |
+|---|---|---|---|
+| 0 | `(λx. x) a` | `a` | 2 |
+| 1 | `(λx. λy. x) a b` | `a` | 3 |
+| 2 | `S a b c` | `a c (b c)` | 6 |
+| 3 | `two f x` | `f (f x)` | 14 |
+| 4 | `B f g x` | `f (g x)` | 11 |
+| 5 | `C f x y` | `f y x` | 23 |
+| 6 | `two two f x` | `f (f (f (f x)))` | 41 |
+| 7 | `(λx. x x) (λx. x x)` | none: it never stops | |
+
+Program 7 is the famous term that reduces to itself forever. Here it keeps growing until
+the array is full; then the machine stops with `stage` 4 and `full` 1, instead of running past
+the end. To give it more room, raise `N` (each step then takes longer: the network grows
+with `N × N`).
+
+### The SKI terminal
+
+Typing codes into `given[0]`, `given[1]`, ... is no fun, so `ski_term.sh` does it for you.
+You type a lambda term with ordinary names; it turns the term into codes, runs `ski.ndl`
+(compiled to C) with `program=-1`, and prints every step:
+
+```bash
+examples/ski_term.sh
+```
+
+The first start builds the machine, which takes about half a minute. Then:
+
+```
+ski> two = \f x. f (f x)
+  two defined (7 codes)
+ski> two g y
+     0  compile  (λv1. λv2. v1 (v1 v2)) g y
+     ...
+     8  run      S (S (K S) K) I g y
+     ...
+    14  answer   g (g y)
+```
+
+| You type | It means |
+|---|---|
+| `\x. body` or `λx. body` | a function; `\x y. b` is short for `\x. \y. b` |
+| `f x y` | `f` applied to `x`, then to `y` |
+| `S`, `K`, `I` | the combinators themselves |
+| `a` … `z` | free letters, which stand for themselves |
+| `name = term` | a definition, for later terms (names need two letters or more) |
+| `:quiet` | show only the answers, or every step again |
+| `:steps N` | give up after `N` steps (normally 1000) |
+| `:defs`, `:help`, `:quit` | list definitions, help, leave |
+
+In the steps, a `λ` is named by how deep it is: `λv1` is the outermost one and `v1` its
+variable. Some things to try:
+
+```
+plus = \m n f x. m f (n f x)
+three = \f x. f (f (f x))
+plus two three g y
+true = \x y. x
+false = \x y. y
+not = \p. p false true
+not true a b
+(\x. x x) (\x. x x)
+```
+
+The terminal's machine has room for 128 codes, twice as much as `ski.ndl` in the editor, so
+`plus two three` fits. For even bigger terms, start it with `SKI_ROOM=192 examples/ski_term.sh`.
+The machine then takes longer to build, and each step takes longer.
+
+**Inside the editor.** The same terminal is also a tab of the NDL editor. Open
+`examples/ski.ndl`, then press **Ctrl+T** (Simulate > SKI Terminal), or click the
+**SKI terminal** tab next to the simulator. Type at the `ski>` line at the bottom. Up and
+Down bring back earlier lines, and **Esc** or **Stop** ends a long run. `:clear` empties
+the screen.
+
+This one needs no C compiler: it runs the program open in the editor, with the simulator.
+So if you change `ski.ndl`, for example a rule or `N`, the terminal uses your changed
+machine on its next run. With 64 codes it has less room than the stand-alone terminal, and
+long runs are slower; `plus two three` needs the stand-alone one, or `N = 128`.
+
+### Checking the SKI machine with lambdac
+
+The machine gives the right answers for its examples, but is the **compiled code** right in
+general? Part 4 of `xor_check.lmb` checks it in lambdac, where `S`, `K` and `I` are just three
+ordinary functions:
+
+```haskell
+S x y z = x z (y z);
+K x y = x;
+I x = x;
+```
+
+So the combinators the machine made can run as they are, next to the lambda terms they came from:
+
+```haskell
+cTwo = S (S (K S) K) I;          -- what ski.ndl made
+lTwo = \g. \x. g (g x);          -- the lambda term it came from
+```
+
+Then each pair is compared on many arguments, including whole **families of functions**:
+`fn k` is the function `n ↦ k·n + 1`, for every `k` from 0 to 3. The same command as above
+runs it, and Part 4 adds these lines, all `1`:
+
+| It asks | Program |
+|---|---|
+| `I x = x` and `K x y = x` for all x, y | 0, 1 |
+| `S (op k) (fn j) x` equals the lambda term, for all k, j, x | 2 |
+| `two (fn k) x = fn k (fn k x)` for all k, x | 3 |
+| `B (fn k) (fn j) x = fn k (fn j x)` for all k, j, x | 4 |
+| `C (op k) a b = op k b a` for all k, a, b | 5 |
+| `S I I (times k) n = k · n`: `S I I` makes recursion with no names | λx. x x |
+| `two two (fn k) x` applies `fn k` four times | 6 |
+
+Program 7 isn't run: it never stops, in lambdac too. If you compile a new term with
+`lambda.ndl`, add its combinators and its lambda term to Part 4 the same way, and check
+that they agree.
+
+## 13. Error messages
+
+NDL explains every mistake in a sentence and points to where it is. The most common:
+
+| Message | What to do |
+|---|---|
+| `expected ';' but found ...` | a line is missing its `;` at the end |
+| `unknown name 'x'` | a typing mistake, or a name you didn't define |
+| `'Add' is missing input 'y'` | give the input, or give it a default in the node |
+| `name the inputs, as in Add(x: ..., y: ...)` | nodes take named inputs, not values in order |
+| `'r' has 2 outputs; write r.output` | pick one with a dot, such as `r.area` |
+| `output 'out' is never set` | add a line `out = ...;` |
+| `'p' is already used` | two things have the same name |
+| `'x' is not an array` | `[ ]` after a name that is one number |
+| `index 3 is outside 0..2` | counting starts at 0, so 3 elements are 0, 1, 2 |
+| `... is an array[3] but gets an array[2]` | the sizes don't match |
+| `... must be known before the program runs` | use a number or a `const` for sizes and ranges |
+| `cannot work out the size of 'w'` | state it: `let w: Num[3] = ...` |
+| `a file cannot mix the old and new syntax` | see below |
+
+**Warnings** (underlined in amber) don't stop the program. Typical ones are
+`'x' is never used`, and the "used before this line" warning from section 6.
+
+> **The old syntax.** Older NDL files look like `Node A { in: x; out: y = ...; }` with a
+> `NET { A -> END }` block. They still open and run, but arrays and the other features in
+> this manual need the new syntax used here.
+
+## 14. Cheat sheet
+
+```
+// comment          /* longer comment */
+
+type Num = Float;                         a name for the number type
+const N = 3;                              a fixed number
+
+node Name(in1: Num, in2: Num = 5) -> (out1: Num, out2: Num) {
+    out1 = formula;                       every output gets a formula
+    out2 = formula;
+}
+
+func name(a: Num, b: Num) -> (r: Num) { r = formula; }    called as name(1, 2)
+
+net Name(t: Num, dt: Num, p: Num = 1, v: Num[N]) -> (o: Num, arr: Num[N]) {
+    let box = Name(in1: p);               a box; inputs by name
+    let x   = box.out1 * 2;               a value; .out picks an output
+    let n   = n + 1;                      own name: the value from the step before (0 at first)
+    o   = x;                              set every output once
+    arr = v * 2;
+}
+                                          the last net in the file runs
+
+maths    + - * / % ^   == != < <= > >=   && || !   test ? a : b   PI
+         sin cos tan asin acos atan tanh exp log sqrt abs floor ceil round sign min max pow
+arrays   [1, 2, 3]   [f(i) for i in 0..N]   a[i]   a[i][j]   Num[N]   Num[2][3]
+         sum prod min max len dot   element-by-element maths   boxes.out
+time     t (time), dt (step length)
+```

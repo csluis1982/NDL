@@ -1,0 +1,38 @@
+// The symmetry group of the triangle (D3). Run 6 steps to print its whole table.
+//
+// A symmetry is printed as three digits: where corners 1, 2 and 3 go.
+//   e  = 123   do nothing          s   = 132   flip, corner 1 stays
+//   r  = 231   turn 120 degrees    rs  = 213   flip, corner 3 stays
+//   r2 = 312   turn 240 degrees    r2s = 321   flip, corner 2 stays
+//
+// Inside the program they are numbered 0 to 5, in the order e r r2 s rs r2s.
+type Num = Float;
+
+func turn(g: Num) -> (r: Num) { r = g % 3; }
+func flip(g: Num) -> (r: Num) { r = g < 3 ? 0 : 1; }
+
+// Where g sends corner c (counted 0, 1, 2)
+func move(g: Num, c: Num) -> (r: Num) { r = (turn(g) + (flip(g) == 1 ? 3 - c : c)) % 3; }
+
+// The symmetry "first h, then g"
+func times(g: Num, h: Num) -> (r: Num) { r = move(g, turn(h)) + (flip(g) == flip(h) ? 0 : 3); }
+
+// The three digits
+func show(g: Num) -> (r: Num) { r = 100 * (move(g, 0) + 1) + 10 * (move(g, 1) + 1) + move(g, 2) + 1; }
+
+node Row(n: Num) -> (g: Num) { g = (n - 1) % 6; }
+node Product(g: Num, h: Num) -> (gh: Num) { gh = show(times(g, h)); }
+
+// Each step prints one row: g, then g times each of the six symmetries.
+net Triangle() -> (g: Num, e: Num, r: Num, r2: Num, s: Num, rs: Num, r2s: Num) {
+    let n   = n + 1;          // counts the steps
+    let row = Row(n: n);
+
+    g   = show(row);
+    e   = Product(g: row, h: 0);
+    r   = Product(g: row, h: 1);
+    r2  = Product(g: row, h: 2);
+    s   = Product(g: row, h: 3);
+    rs  = Product(g: row, h: 4);
+    r2s = Product(g: row, h: 5);
+}

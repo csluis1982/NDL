@@ -1,0 +1,12 @@
+/*This Network have on node SUM with two inputs and an output */
+FUNC{ 
+    f = (A,B) => (A + B)
+}
+
+NODE SUM{
+    IN: a,b;
+    OUT: c = f(a,b);
+}
+NET A{
+     return SUM(21,12); 
+}

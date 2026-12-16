@@ -1,0 +1,120 @@
+// An SKI machine: it compiles a lambda term to S, K and I (as lambda.ndl does), then runs it.
+//
+// The program is an array of codes in prefix order, as in lambda.ndl, plus letters that stand
+// for themselves (a, b, c, f, g, x, y). Each step does ONE thing:
+//   while a λ is left:  compile it away (the four rules of lambda.ndl);
+//   then:               do one reduction, always the leftmost outermost one (normal order):
+//       I p      ->  p
+//       K p q    ->  p
+//       S p q r  ->  p r (q r)
+// stage is 1 while compiling and 2 while running. When nothing is left to reduce it turns 3
+// and code holds the answer. It turns 4 if the term grows too long for the array.
+//
+// Run it:  java -jar build/ndl.jar run examples/ski.ndl --steps 50 program=3 | awk -f examples/ski.awk
+// Codes:   0 = empty  1 = APP  2 = LAM  3 = S  4 = K  5 = I  10 = V0, 11 = V1, ...  20 = a ... 45 = z
+type Num = Float;
+
+const N = 64;       // room for the term while it is being rewritten
+const L = 19;       // length of the longest example below
+const APP = 1;
+const LAM = 2;
+const S = 3;
+const K = 4;
+const I = 5;
+const V0 = 10;
+const LETTER = 20;  // a = 20, b = 21, ... z = 45
+const a = LETTER + 0;
+const b = LETTER + 1;
+const c = LETTER + 2;
+const f = LETTER + 5;
+const g = LETTER + 6;
+const x = LETTER + 23;
+const y = LETTER + 24;
+
+net SKI(t: Num, dt: Num, program: Num = 3, given: Num[N] = 0) -> (code: Num[N], size: Num, stage: Num, full: Num) {
+    // The examples; choose one with the input program. With program = -1 it runs the codes
+    // in given[0], given[1], ... instead (ski_term.sh fills them in from what you type).
+    let examples = [
+        [APP, LAM, V0, a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],                       // 0: (λx.x) a        -> a
+        [APP, APP, LAM, LAM, V0 + 1, a, b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],               // 1: (λx.λy.x) a b   -> a
+        [APP, APP, APP, LAM, LAM, LAM, APP, APP, V0 + 2, V0, APP, V0 + 1, V0, a, b, c,
+         0, 0, 0],                                                                          // 2: S a b c         -> a c (b c)
+        [APP, APP, LAM, LAM, APP, V0 + 1, APP, V0 + 1, V0, f, x, 0, 0, 0, 0, 0, 0, 0, 0],     // 3: two f x         -> f (f x)
+        [APP, APP, APP, LAM, LAM, LAM, APP, V0 + 2, APP, V0 + 1, V0, f, g, x,
+         0, 0, 0, 0, 0],                                                                    // 4: B f g x         -> f (g x)
+        [APP, APP, APP, LAM, LAM, LAM, APP, APP, V0 + 2, V0, V0 + 1, f, x, y,
+         0, 0, 0, 0, 0],                                                                    // 5: C f x y         -> f y x
+        [APP, APP, APP, LAM, LAM, APP, V0 + 1, APP, V0 + 1, V0,
+         LAM, LAM, APP, V0 + 1, APP, V0 + 1, V0, f, x],                                     // 6: two two f x     -> f (f (f (f x)))
+        [APP, LAM, APP, V0, V0, LAM, APP, V0, V0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]               // 7: (λx.x x)(λx.x x) never stops
+    ];
+    let source = examples[program];
+
+    // The term now: the chosen example at the first step, then what the last step made.
+    let start = t < dt / 2;
+    let now = start ? (program < 0 ? given : [j < L ? source[j] : 0 for j in 0..N]) : next;
+
+    // ---- Compiling: rewrite the last λ (see lambda.ndl for how this works) ----
+    let p = max((now[j] == LAM ? j : -1) for j in 0..N);
+    let body = now[p + 1];
+    let need = [sum((i > p && i <= j ? (now[i] == APP ? 1 : -1) : 0) for i in 0..N) for j in 0..N];
+    let e = min(((j > p && need[j] == -1) ? j : N) for j in 0..N) + 1;
+    let m = min(((j > p + 1 && need[j] == 0) ? j : N) for j in 0..N) + 1;
+    let inBody = max((j > p && j < e && now[j] == V0) for j in 0..N);
+    let inM = max((j > p + 1 && j < m && now[j] == V0) for j in 0..N);
+    let lower = [now[j] > V0 && now[j] < LETTER ? now[j] - 1 : now[j] for j in 0..N];
+    let compiling = p >= 0;
+    let ruleI = body == V0;
+    let ruleK = !ruleI && !inBody;
+    let ruleEta = !ruleI && !ruleK && body == APP && m == e - 1 && now[m] == V0 && !inM;
+    let compiled = [
+        j < p ? now[j]
+        : ruleI ? (j == p ? I : j + 1 < N ? now[j + 1] : 0)
+        : ruleK ? (j == p ? APP : j == p + 1 ? K : j == 0 ? 0 : j < e + 1 ? lower[j - 1] : now[j - 1])
+        : ruleEta ? (j + 3 >= N ? 0 : j < m - 2 ? lower[j + 2] : now[j + 3])
+        : (j == p ? APP : j == p + 1 ? APP : j == p + 2 ? S : j == p + 3 ? LAM
+           : j < 3 ? 0 : j < m + 2 ? now[j - 2] : j == m + 2 ? LAM : now[j - 3])
+        for j in 0..N];
+
+    // ---- Running: find the leftmost outermost redex ----
+    // How many arguments each S, K or I has: the APPs just before it, since in prefix order
+    // "APP APP K p q" is (K p) q.
+    let lastOther = [max((i < h && now[i] != APP) ? i : -1 for i in 0..N) for h in 0..N];
+    let arity = [now[h] == I ? 1 : now[h] == K ? 2 : now[h] == S ? 3 : N for h in 0..N];
+    // A redex starts arity places before its combinator. The one that starts first is the
+    // leftmost outermost one.
+    let starts = [h - lastOther[h] - 1 >= arity[h] ? h - arity[h] : N for h in 0..N];
+    let q = min(starts);
+    let h = min((starts[j] == q ? j : N) for j in 0..N);   // where its combinator is
+    let reducing = q < N;
+    let comb = now[h];
+
+    // Where its arguments end: each APP needs one more piece and each other code finishes one.
+    let left = [sum((i > h && i <= j ? (now[i] == APP ? 1 : -1) : 0) for i in 0..N) for j in 0..N];
+    let e1 = min(((j > h && left[j] == -1) ? j : N) for j in 0..N) + 1;
+    let e2 = min(((j > h && left[j] == -2) ? j : N) for j in 0..N) + 1;
+    let e3 = min(((j > h && left[j] == -3) ? j : N) for j in 0..N) + 1;
+    let r = e3 - e2;                                        // length of the third argument
+
+    let reduced = [
+        j < q ? now[j]
+        : comb == I ? (j + 2 < N ? now[j + 2] : 0)                                  // I p -> p
+        : comb == K ? (j + 3 >= N ? 0 : j < e1 - 3 ? now[j + 3]                       // K p q -> p
+                       : j + 3 + e2 - e1 < N ? now[j + 3 + e2 - e1] : 0)
+        : (j < q + 2 ? APP : j < e1 - 2 ? (j + 2 < N ? now[j + 2] : 0)               // S p q r -> p r (q r)
+           : j < e1 - 2 + r ? now[j + e2 - e1 + 2]
+           : j == e1 - 2 + r ? APP
+           : now[j - r + 1])
+        for j in 0..N];
+
+    // A step may make the term longer: compiling by up to 3 codes, S by one less than r.
+    // If that would not fit, the machine stops instead.
+    let length = sum(now != 0);
+    let fits = compiling ? length + 3 <= N : reducing && comb == S ? length + r - 1 <= N : 1;
+    let next = !fits ? now : compiling ? compiled : reducing ? reduced : now;
+
+    code = now;
+    size = length;
+    stage = !fits ? 4 : compiling ? 1 : reducing ? 2 : 3;
+    full = !fits;   // 1 means it ran out of room
+}

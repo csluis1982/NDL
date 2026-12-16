@@ -1,0 +1,40 @@
+// A small neural network that learns XOR while it runs.
+// Each step shows it one of the four examples, works out its answer, and moves every
+// weight a little against the error (backpropagation). The weights are lets that use
+// themselves, so each step starts from the weights of the step before.
+type Num = Float;
+
+const H = 3;        // hidden neurons
+const RATE = 2;     // learning rate
+
+func sigmoid(x: Num) -> (y: Num) { y = 1 / (1 + exp(-x)); }
+
+net XOR(t: Num, dt: Num) -> (loss: Num, out: Num[4]) {
+    // The four examples, shown in turn.
+    let X = [[0, 0], [0, 1], [1, 0], [1, 1]];
+    let Y = [0, 1, 1, 0];
+    let k = round(t / dt) % 4;
+    let x = X[k];
+    let target = Y[k];
+
+    // Forward
+    let h = [sigmoid(dot(w1[j], x) + b1[j]) for j in 0..H];
+    let o = sigmoid(dot(w2, h) + b2);
+
+    // Backward: how much each neuron adds to the error
+    let d_o = (o - target) * o * (1 - o);
+    let d_h = [d_o * w2[j] * h[j] * (1 - h[j]) for j in 0..H];
+
+    // Learn. The first step sets uneven starting weights, so the neurons do not all stay alike.
+    let start = t < dt / 2;
+    let w1: Num[H][2] = start ? [[sin(7 * j + 3 * i + 1) for i in 0..2] for j in 0..H]
+                              : w1 - RATE * [[d_h[j] * x[i] for i in 0..2] for j in 0..H];
+    let b1: Num[H] = start ? 0 : b1 - RATE * d_h;
+    let w2: Num[H] = start ? [cos(5 * j + 2) for j in 0..H] : w2 - RATE * d_o * h;
+    let b2 = start ? 0 : b2 - RATE * d_o;
+
+    // The network's answer for all four examples, and its mean squared error.
+    let guess = [sigmoid(sum(w2[j] * sigmoid(dot(w1[j], X[p]) + b1[j]) for j in 0..H) + b2) for p in 0..4];
+    out = guess;
+    loss = sum((guess - Y) ^ 2) / 4;
+}

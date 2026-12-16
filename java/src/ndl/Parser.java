@@ -1,0 +1,451 @@
+package ndl;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Recursive-descent parser. After a mistake it skips to the next block and carries on. */
+final class Parser {
+    private static final class Fail extends RuntimeException {
+        Fail() { super(null, null, false, false); }
+    }
+
+    private final List<Token> toks = new ArrayList<>();
+    private final List<Diag> diags;
+    private final Ast ast = new Ast();
+    private int p;
+    private boolean expressionOnly;
+
+    private Parser(String src, List<Diag> diags) {
+        this.diags = diags;
+        for (Token t : Lexer.scan(src)) {
+            if (t.kind() == Token.Kind.BAD) {
+                diags.add(Diag.error(t, t.text().startsWith("/*") ? "this comment is never closed with */"
+                        : Character.isDigit(t.text().charAt(0)) ? "number is too large"
+                        : "unexpected character '" + t.text() + "'"));
+            } else if (t.kind() != Token.Kind.COMMENT) toks.add(t);
+        }
+    }
+
+    static Ast parse(String src, List<Diag> diags) { return new Parser(src, diags).program(); }
+
+    /** Parses one expression on its own, such as a simulator input. Returns null on error. */
+    static Ast.Expr parseExpr(String src, List<Diag> diags) {
+        Parser x = new Parser(src, diags);
+        x.expressionOnly = true;
+        if (!diags.isEmpty()) return null;
+        try {
+            Ast.Expr e = x.expr();
+            if (x.cur().kind() != Token.Kind.EOF) throw x.fail("unexpected '" + x.cur().text() + "'");
+            return e;
+        } catch (Fail f) {
+            return null;
+        }
+    }
+
+    // ---- helpers ----
+    private Token cur() { return toks.get(p); }
+    private Token peek(int n) { return toks.get(Math.min(p + n, toks.size() - 1)); }
+    private Token next() { Token t = cur(); if (p < toks.size() - 1) p++; return t; }
+    private boolean accept(String s) { if (cur().isSym(s)) { next(); return true; } return false; }
+    private Fail fail(String msg) { diags.add(Diag.error(cur(), msg)); return new Fail(); }
+    private String shown() { return cur().kind() == Token.Kind.EOF ? "end of file" : "'" + cur().text() + "'"; }
+    private void expect(String s) { if (!accept(s)) throw fail("expected '" + s + "' but found " + shown()); }
+    private Token ident(String what) {
+        if (cur().kind() != Token.Kind.IDENT) throw fail("expected " + what + " but found " + shown());
+        return next();
+    }
+
+    /** net A Sort4( */
+    private boolean labelledNet() {
+        return cur().is("net") && peek(1).kind() == Token.Kind.IDENT && peek(2).kind() == Token.Kind.IDENT && peek(3).isSym("(");
+    }
+
+    private boolean startsBlock() {
+        Token t = cur();
+        if (t.is("type") || t.is("const")) return peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("=");
+        if (t.is("node") || t.is("func") || t.is("net")) {
+            if (peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("(")) return true;
+        }
+        if (labelledNet()) return true;
+        if (t.isWord("node")) return peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("{");
+        if (t.isWord("func")) return peek(1).isSym("{");
+        if (t.isWord("net")) return peek(1).isSym("{") || peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("{");
+        return false;
+    }
+
+    // ---- blocks ----
+    private Ast program() {
+        while (cur().kind() != Token.Kind.EOF) {
+            try {
+                boolean signature = peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("(");
+                if (cur().is("type")) { mode(true); alias(); }
+                else if (cur().is("const") && peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("=")) { mode(true); constant(); }
+                else if (signature && cur().is("node")) { mode(true); newNode(); }
+                else if (signature && cur().is("func")) { mode(true); newFunc(); }
+                else if ((signature || labelledNet()) && cur().is("net")) { mode(true); newNet(); }
+                else if (cur().isWord("node")) { mode(false); node(); }
+                else if (cur().isWord("func")) { mode(false); func(); }
+                else if (cur().isWord("net")) { mode(false); net(); }
+                else throw fail("expected type, node, func or net but found " + shown());
+            } catch (Fail f) {
+                next();
+                while (cur().kind() != Token.Kind.EOF && !startsBlock()) next();
+            }
+        }
+        return ast;
+    }
+
+    private void mode(boolean modern) {
+        if (modern ? ast.old : ast.modern) diags.add(Diag.error(cur(), "a file cannot mix the old and new syntax"));
+        if (modern) ast.modern = true; else ast.old = true;
+    }
+
+    // ---- new syntax ----
+    private void alias() {
+        next();
+        Token name = ident("a type name");
+        expect("=");
+        ast.aliases.add(new Ast.Alias(name, ident("a type")));
+        expect(";");
+    }
+
+    /** const N = 3; */
+    private void constant() {
+        next();
+        Token name = ident("a name");
+        expect("=");
+        ast.consts.add(new Ast.Let(name, expr()));
+        expect(";");
+    }
+
+    /** The sizes after a type, as in Num[2][3]. */
+    private List<Ast.Expr> dims() {
+        List<Ast.Expr> ds = new ArrayList<>();
+        while (accept("[")) { ds.add(expr()); expect("]"); }
+        return ds;
+    }
+
+    /** (a: Num, b: Num = 2) */
+    private List<Ast.Input> signature(boolean defaults) { return signature(defaults, null); }
+
+    /** nets collects inputs written "a: net A"; null forbids them. */
+    private List<Ast.Input> signature(boolean defaults, java.util.Map<String, Token> nets) {
+        expect("(");
+        List<Ast.Input> xs = new ArrayList<>();
+        if (!cur().isSym(")")) do {
+            Token name = ident("a name");
+            expect(":");
+            if (cur().is("net") && peek(1).kind() == Token.Kind.IDENT) {
+                if (nets == null) throw fail("only the inputs of a net can be nets");
+                next();
+                nets.put(name.text(), next());
+                if (cur().isSym("[")) throw fail("an input cannot be an array of nets");
+                xs.add(new Ast.Input(name, 1.0, false));
+                continue;
+            }
+            ast.typesUsed.add(ident("a type"));
+            List<Ast.Expr> ds = dims();
+            boolean has = defaults && accept("=");
+            xs.add(new Ast.Input(name, has ? number() : 1.0, has, ds));
+        } while (accept(","));
+        expect(")");
+        return xs;
+    }
+
+    private double number() {
+        boolean neg = accept("-");
+        if (cur().kind() != Token.Kind.NUMBER) throw fail("expected a number but found " + shown());
+        double v = Double.parseDouble(next().text());
+        return neg ? -v : v;
+    }
+
+    /** Fills in the formula of each declared output. */
+    private void body(List<Ast.Output> outs) {
+        expect("{");
+        while (!accept("}")) {
+            Token name = ident("an output name");
+            expect("=");
+            Ast.Expr e = expr();
+            expect(";");
+            Ast.Output o = outs.stream().filter(x -> x.name.text().equals(name.text())).findFirst().orElse(null);
+            if (o == null) diags.add(Diag.error(name, "'" + name.text() + "' is not an output"));
+            else if (o.lambda != null) diags.add(Diag.error(name, "'" + name.text() + "' is set twice"));
+            else o.lambda = new Ast.Lambda(null, e);
+        }
+        for (Ast.Output o : outs) if (o.lambda == null) diags.add(Diag.error(o.name, "output '" + o.name.text() + "' is never set"));
+    }
+
+    private void newNode() {
+        next();
+        Ast.NodeDecl n = new Ast.NodeDecl(next());
+        n.inputs.addAll(signature(true));
+        expect("->");
+        for (Ast.Input o : signature(false)) {
+            Ast.Output out = new Ast.Output(o.name());
+            out.dims = o.dims();
+            n.outputs.add(out);
+        }
+        body(n.outputs);
+        ast.nodes.add(n);
+    }
+
+    private void newFunc() {
+        next();
+        Token name = next();
+        List<Ast.Input> ins = signature(false);
+        List<Token> ps = ins.stream().map(Ast.Input::name).toList();
+        expect("->");
+        List<Ast.Output> outs = new ArrayList<>();
+        Token arrow = cur();
+        for (Ast.Input o : signature(false)) {
+            if (!o.dims().isEmpty()) diags.add(Diag.error(o.name(), "a func gives one number, not an array; use a node"));
+            outs.add(new Ast.Output(o.name()));
+        }
+        if (outs.size() != 1) { diags.add(Diag.error(arrow, "a func has exactly one output")); throw new Fail(); }
+        body(outs);
+        if (outs.get(0).lambda != null) ast.funcs.add(new Ast.Func(name, new Ast.Lambda(ps, outs.get(0).lambda.body()), ins));
+    }
+
+    private void newNet() {
+        Token kw = next();
+        Token label = peek(1).isSym("(") ? null : next();
+        Ast.NetDecl d = new Ast.NetDecl(kw, label, next());
+        ast.net = kw;
+        d.inputs.addAll(signature(true, d.netInputs));
+        expect("->");
+        for (Ast.Input o : signature(false)) {
+            d.outputs.add(o.name());
+            if (!o.dims().isEmpty()) d.outputDims.put(o.name().text(), o.dims());
+        }
+        expect("{");
+        while (!accept("}")) {
+            boolean let = cur().is("let") && peek(1).kind() == Token.Kind.IDENT;
+            if (let) next();
+            Token name = ident("let or an output name");
+            List<Ast.Expr> ds = null;
+            if (let && accept(":")) { ast.typesUsed.add(ident("a type")); ds = dims(); }
+            expect("=");
+            (let ? d.lets : d.results).add(new Ast.Let(name, expr(), ds));
+            expect(";");
+        }
+        ast.nets.add(d);
+    }
+
+    // ---- old syntax ----
+    private void node() {
+        next();
+        Ast.NodeDecl n = new Ast.NodeDecl(ident("a node name"));
+        expect("{");
+        while (!accept("}")) {
+            if (cur().isWord("in") && peek(1).isSym(":")) {
+                next(); next();
+                if (cur().kind() == Token.Kind.IDENT) {
+                    do {
+                        Token name = ident("an input name");
+                        double v = 0;
+                        boolean set = accept("=");
+                        if (set) {
+                            boolean neg = accept("-");
+                            if (cur().kind() != Token.Kind.NUMBER) throw fail("a starting value must be a number");
+                            v = Double.parseDouble(next().text());
+                            if (neg) v = -v;
+                        }
+                        n.inputs.add(new Ast.Input(name, set ? v : 1.0, set));
+                    } while (accept(","));
+                }
+                expect(";");
+            } else if (cur().isWord("out") && peek(1).isSym(":")) {
+                next(); next();
+                do {
+                    Ast.Output o = new Ast.Output(ident("an output name"));
+                    if (accept("=")) o.lambda = lambda();
+                    n.outputs.add(o);
+                } while (accept(","));
+                expect(";");
+            } else if (cur().kind() == Token.Kind.IDENT && peek(1).isSym("(")) {
+                Token name = next();
+                Ast.Lambda l = new Ast.Lambda(params(), arrowBody());
+                Ast.Output o = n.outputs.stream().filter(x -> x.name.text().equals(name.text())).findFirst().orElse(null);
+                if (o == null) n.outputs.add(o = new Ast.Output(name));
+                o.lambda = l;
+                expect(";");
+            } else throw fail("expected 'in:', 'out:' or '}' but found " + shown());
+        }
+        ast.nodes.add(n);
+    }
+
+    private void func() {
+        next();
+        expect("{");
+        while (!accept("}")) {
+            if (cur().isWord("def") && peek(1).kind() == Token.Kind.IDENT) {
+                next();
+                do ident("a symbol name"); while (accept(","));
+            } else {
+                Token name = ident("a function name");
+                if (cur().isSym("(")) ast.funcs.add(new Ast.Func(name, new Ast.Lambda(params(), arrowBody())));
+                else { expect("="); ast.funcs.add(new Ast.Func(name, lambda())); }
+            }
+            if (!accept(";") && !cur().isSym("}")) throw fail("expected ';' but found " + shown());
+        }
+    }
+
+    private void net() {
+        Token kw = next();
+        if (ast.net != null) diags.add(Diag.error(kw, "only one NET block is allowed"));
+        ast.net = kw;
+        if (cur().kind() == Token.Kind.IDENT) next();
+        expect("{");
+        while (!accept("}")) {
+            if (cur().isWord("return")) {
+                next();
+                ast.returns.add(expr());
+            } else if (cur().isWord("node") && peek(1).kind() == Token.Kind.IDENT) {
+                next();
+                do ast.mentioned.add(ident("a node name")); while (accept(","));
+            } else {
+                Token port = null, source = ident("a connection");
+                if (accept(":")) { port = source; source = ident("a node name"); }
+                if (!accept("=>") && !accept("->")) throw fail("expected '=>' or '->' but found " + shown());
+                Token cast = null;
+                if (accept("(")) { cast = ident("an input name"); expect(")"); }
+                ast.links.add(new Ast.Link(port, source, cast, ident("a node name or END")));
+            }
+            accept(";");
+        }
+    }
+
+    // ---- lambdas and expressions ----
+    private List<Token> params() {
+        expect("(");
+        List<Token> ps = new ArrayList<>();
+        if (!cur().isSym(")")) do ps.add(ident("a parameter name")); while (accept(","));
+        expect(")");
+        return ps;
+    }
+
+    private Ast.Expr arrowBody() {
+        expect("=>");
+        return expr();
+    }
+
+    private Ast.Lambda lambda() {
+        if (cur().kind() == Token.Kind.IDENT && peek(1).isSym("=>")) {
+            List<Token> one = List.of(next());
+            return new Ast.Lambda(one, arrowBody());
+        }
+        if (cur().isSym("(")) {
+            int i = 1;
+            while (peek(i).kind() == Token.Kind.IDENT || peek(i).isSym(",")) i++;
+            if (peek(i).isSym(")") && peek(i + 1).isSym("=>")) return new Ast.Lambda(params(), arrowBody());
+        }
+        return new Ast.Lambda(null, expr());
+    }
+
+    private static final String[][] LEVELS = {
+        {"||"}, {"&&"}, {"==", "!="}, {"<", "<=", ">", ">="}, {"+", "-"}, {"*", "/", "%"}
+    };
+
+    Ast.Expr expr() {
+        Ast.Expr test = binary(0);
+        if (!cur().isSym("?")) return test;
+        Token at = next();
+        Ast.Expr yes = expr();
+        expect(":");
+        return new Ast.Cond(at, test, yes, expr());
+    }
+
+    private Ast.Expr binary(int level) {
+        if (level == LEVELS.length) return unary();
+        Ast.Expr left = binary(level + 1);
+        while (true) {
+            boolean hit = false;
+            for (String op : LEVELS[level]) {
+                if (!cur().isSym(op)) continue;
+                Token at = next();
+                left = new Ast.Binary(at, op, left, binary(level + 1));
+                hit = true;
+                break;
+            }
+            if (!hit) return left;
+        }
+    }
+
+    private Ast.Expr unary() {
+        if (cur().isSym("-") || cur().isSym("!")) {
+            Token at = next();
+            return new Ast.Unary(at, at.text(), unary());
+        }
+        Ast.Expr base = primary();
+        while (cur().isSym(".") || cur().isSym("[")) {
+            if (accept(".")) { Token port = ident("an output name"); base = new Ast.Member(port, base, port); continue; }
+            Token at = arrays();
+            Ast.Expr i = expr();
+            expect("]");
+            base = new Ast.Index(at, base, i);
+        }
+        if (!cur().isSym("^")) return base;
+        Token at = next();
+        return new Ast.Binary(at, "^", base, unary());
+    }
+
+    private Ast.Expr primary() {
+        Token t = cur();
+        if (t.kind() == Token.Kind.NUMBER) { next(); return new Ast.Num(t, Double.parseDouble(t.text())); }
+        if (accept("(")) { Ast.Expr e = expr(); expect(")"); return e; }
+        if (t.isSym("[")) return array();
+        if (t.kind() != Token.Kind.IDENT) throw fail("expected a value but found " + shown());
+        next();
+        if (!accept("(")) return new Ast.Var(t, t.text());
+        List<Ast.Expr> args = new ArrayList<>();
+        if (cur().kind() == Token.Kind.IDENT && peek(1).isSym(":")) {
+            List<Token> names = new ArrayList<>();
+            do { names.add(ident("an input name")); expect(":"); args.add(expr()); } while (accept(","));
+            expect(")");
+            return new Ast.NodeCall(t, t.text(), names, args);
+        }
+        if (!cur().isSym(")")) do {
+            Ast.Expr a = expr();
+            if (args.isEmpty() && startsFor()) { Token at = arrays(); args.add(comprehension(at, a)); break; }
+            args.add(a);
+        } while (accept(","));
+        expect(")");
+        return new Ast.Call(t, t.text(), args);
+    }
+
+    /** Arrays belong to the new syntax. Returns the '[' or 'for' token, already read. */
+    private Token arrays() {
+        if (!ast.modern) throw fail(expressionOnly ? "arrays cannot be used here" : "arrays need the new syntax");
+        return next();
+    }
+
+    private boolean startsFor() { return cur().is("for") && peek(1).kind() == Token.Kind.IDENT && peek(2).is("in"); }
+
+    /** [a, b] or [x * 2 for i in 0..n] */
+    private Ast.Expr array() {
+        Token at = arrays();
+        List<Ast.Expr> items = new ArrayList<>();
+        if (accept("]")) return new Ast.ArrayLit(at, items);
+        Ast.Expr first = expr();
+        if (startsFor()) {
+            next();
+            Ast.Expr c = comprehension(at, first);
+            expect("]");
+            return c;
+        }
+        items.add(first);
+        while (accept(",")) items.add(expr());
+        expect("]");
+        return new Ast.ArrayLit(at, items);
+    }
+
+    /** The part after "for": i in lo..hi */
+    private Ast.Expr comprehension(Token at, Ast.Expr body) {
+        Token var = ident("a name");
+        if (!cur().is("in")) throw fail("expected 'in' but found " + shown());
+        next();
+        Ast.Expr lo = expr();
+        expect("..");
+        return new Ast.Comp(at, body, var, lo, expr());
+    }
+}
