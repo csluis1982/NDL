@@ -1,0 +1,83 @@
+		// A compiler from lambda calculus to S, K, I combinators, built as a network.
+//
+// A term is an array of codes in prefix (Polish) order, with de Bruijn variables:
+//     APP f x  is "f applied to x",   LAM body  is "λ. body",
+//     V0 is the variable of the nearest λ, V0 + 1 the next one out, and so on.
+// So λx.λy.x is [LAM, LAM, V0 + 1] and λf.λx.f (f x) is [LAM, LAM, APP, V0 + 1, APP, V0 + 1, V0].
+//
+// Each step rewrites the LAST λ in the array. Everything after it has no λ left,
+// so one of four rules always fits ("bracket abstraction"):
+//     λ. V0                    ->  I
+//     λ. M      (no V0 in M)   ->  K M'                  (M' = M with every variable one lower)
+//     λ. M V0   (no V0 in M)   ->  M'                    (eta)
+//     λ. M N                   ->  S (λ. M) (λ. N)
+// When no λ is left, code holds the compiled program and done turns 1.
+//
+// Run it:  java -jar build/ndl.jar run examples/lambda.ndl --steps 20 term=3
+// Codes:   0 = empty   1 = APP   2 = LAM   3 = S   4 = K   5 = I   10 = V0, 11 = V1, ...
+type Num = Float;
+
+const N = 32;       // room for the term while it is being rewritten
+const L = 10;       // length of the longest example below
+const APP = 1;
+const LAM = 2;
+const S = 3;
+const K = 4;
+const I = 5;
+const V0 = 10;
+
+net Lambda(t: Num, dt: Num, term: Num = 3) -> (code: Num[N], size: Num, done: Num, full: Num) {
+    // The examples; choose one with the input term.
+    let examples = [
+        [LAM, V0, 0, 0, 0, 0, 0, 0, 0, 0],                                         // 0: λx.x          -> I
+        [LAM, LAM, V0 + 1, 0, 0, 0, 0, 0, 0, 0],                                   // 1: λx.λy.x       -> K
+        [LAM, LAM, LAM, APP, APP, V0 + 2, V0, APP, V0 + 1, V0],                    // 2: λx.λy.λz.x z (y z) -> S
+        [LAM, LAM, APP, V0 + 1, APP, V0 + 1, V0, 0, 0, 0],                         // 3: two = λf.λx.f (f x)
+        [LAM, APP, V0, V0, 0, 0, 0, 0, 0, 0],                                      // 4: λx.x x
+        [LAM, LAM, LAM, APP, V0 + 2, APP, V0 + 1, V0, 0, 0],                       // 5: B = λf.λg.λx.f (g x)
+        [LAM, LAM, LAM, APP, APP, V0 + 2, V0, V0 + 1, 0, 0]                        // 6: C = λf.λx.λy.f y x
+    ];
+    let source = examples[term];
+
+    // The term now: the chosen example at the first step, then what the last step made.
+    let start = t < dt / 2;
+    let a = start ? [j < L ? source[j] : 0 for j in 0..N] : next;
+
+    // The last λ, and the first code of its body.
+    let p = max((a[j] == LAM ? j : -1) for j in 0..N);
+    let b = a[p + 1];
+
+    // Where the body ends. Reading from the λ, each APP needs one more piece and each other code
+    // finishes one; the body is complete when the count drops to -1.
+    let need = [sum((i > p && i <= j ? (a[i] == APP ? 1 : -1) : 0) for i in 0..N) for j in 0..N];
+    let e = min(((j > p && need[j] == -1) ? j : N) for j in 0..N) + 1;      // end of the body
+    let m = min(((j > p + 1 && need[j] == 0) ? j : N) for j in 0..N) + 1;   // end of M when the body is APP M N
+
+    // Does the body, or M, use V0?
+    let inBody = max((j > p && j < e && a[j] == V0) for j in 0..N);
+    let inM = max((j > p + 1 && j < m && a[j] == V0) for j in 0..N);
+
+    // A variable one lower; other codes stay.
+    let lower = [a[j] > V0 ? a[j] - 1 : a[j] for j in 0..N];
+
+    // Which rule fits.
+    let busy = p >= 0;
+    let ruleI = b == V0;
+    let ruleK = !ruleI && !inBody;
+    let ruleEta = !ruleI && !ruleK && b == APP && m == e - 1 && a[m] == V0 && !inM;
+
+    // The rewritten term. Each rule copies the term with a shift around the λ.
+    let next = [
+        !busy || j < p ? a[j]
+        : ruleI ? (j == p ? I : j + 1 < N ? a[j + 1] : 0)
+        : ruleK ? (j == p ? APP : j == p + 1 ? K : j == 0 ? 0 : j < e + 1 ? lower[j - 1] : a[j - 1])
+        : ruleEta ? (j + 3 >= N ? 0 : j < m - 2 ? lower[j + 2] : a[j + 3])
+        : (j == p ? APP : j == p + 1 ? APP : j == p + 2 ? S : j == p + 3 ? LAM
+           : j < 3 ? 0 : j < m + 2 ? a[j - 2] : j == m + 2 ? LAM : a[j - 3])
+        for j in 0..N];
+
+    code = a;
+    size = sum(a != 0);
+    done = !busy;
+    full = a[N - 1] != 0 || a[N - 2] != 0 || a[N - 3] != 0;   // 1 means the term ran out of room
+}

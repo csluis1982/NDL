@@ -1,0 +1,26 @@
+// LCR circuit. The voltage drops and the current form a loop.
+type Num = Float;
+
+// AC voltage source
+node V_Source(t: Num) -> (v: Num) { v = sin(2.0 * 3.14159 * 50.0 * t); }
+
+// Voltage left for the inductor
+node KVL_Sum(v_in: Num, v_r: Num, v_c: Num) -> (v_l: Num) { v_l = v_in - v_r - v_c; }
+
+// Euler steps
+node Inductor(i_prev: Num, v_L: Num, dt: Num, L: Num) -> (i_next: Num) { i_next = i_prev + (dt / L) * v_L; }
+node Capacitor(v_prev: Num, i: Num, dt: Num, C: Num)  -> (v_next: Num) { v_next = v_prev + (dt / C) * i; }
+
+// Ohm's law
+node Resistor(i: Num, R: Num) -> (v_r: Num) { v_r = i * R; }
+
+// A line that uses its own or a later name reads the value from the step before.
+net LCR(t: Num, dt: Num, R: Num, L: Num, C: Num) -> (v_out: Num) {
+    let v_in = V_Source(t: t);
+    let v_l  = KVL_Sum(v_in: v_in, v_r: v_r, v_c: v_c);
+    let i    = Inductor(i_prev: i, v_L: v_l, dt: dt, L: L);
+    let v_r  = Resistor(i: i, R: R);
+    let v_c  = Capacitor(v_prev: v_c, i: i, dt: dt, C: C);
+
+    v_out = v_c;
+}

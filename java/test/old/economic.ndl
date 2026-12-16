@@ -1,0 +1,144 @@
+// ============================================================================
+// File: economic.ndl
+// Description: Multi-choice consumer economic network modeled in NDL
+//              (Network Description Language) using Category Theory concepts.
+//
+// Theoretical Model:
+//   - Objects (Nodes): Economic agents, discrete options, and decision junctions[cite: 1].
+//   - Morphisms (Arrows '->'): Value/utility flows and pricing transformations[cite: 1].
+//   - Graph Structure: Directed Acyclic Graph (DAG) scheduled via Topological Sort[cite: 2].
+//   - Integrity Verification: Single weakly-connected partition via DSU[cite: 2].
+// ============================================================================
+
+
+// ============================================================================
+// 1. REUSABLE FUNCTION BLOCK (MORPHISMS)
+// ============================================================================
+// The FUNC block declares global mathematical transformations shared across
+// the network, avoiding code duplication across individual node definitions[cite: 1].
+FUNC {
+    // Declare parameter symbols used in lambda definitions
+    def base_utility, price, time_spent, wage, a, b, c, d, x, y;
+
+    // Full opportunity cost: Out-of-pocket money price + shadow value of foregone time
+    //   Cost = Price + (WageRate * TimeSpent)
+    cost_function = (price, time_spent, wage) => (price + wage * time_spent);
+
+    // Net Consumer Surplus: Gross psychological/nutritional satisfaction minus full economic cost
+    //   Surplus = BaseUtility - Cost
+    net_surplus = (base_utility, price, time_spent, wage) => (
+        base_utility - cost_function(price, time_spent, wage)
+    );
+
+    // Two-element maximum comparator
+    max2 = (x, y) => ((x > y) ? x : y);
+
+    // Four-element composite comparator to pick the optimal choice payoff
+    max4 = (a, b, c, d) => (max2(max2(a, b), max2(c, d)));
+}
+
+
+// ============================================================================
+// 2. NODE DECLARATIONS (OBJECTS & LOCAL TRANSFORMS)
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// Root Source Node: Consumer Agent
+// Represents the decision-maker providing economic endowments to the network[cite: 1].
+// In-degree: 0 (Scheduled first by Kahn's Topological Sort)[cite: 2].
+// ----------------------------------------------------------------------------
+node Consumer_Agent {
+    in: wage_rate;                         // Exogenous hourly wage ($/hour)
+    out: wage = (wage_rate) => (wage_rate); // Identity morphism distributing wage[cite: 1]
+}
+
+// ----------------------------------------------------------------------------
+// Choice 1: Restaurant A (High-End Dining)
+// Characteristics: High out-of-pocket cost, superior experiential utility.
+//   - Base Utility: 85.0
+//   - Monetary Price: $50.00
+//   - Time Required: 1.50 hours (travel + seated service)
+// ----------------------------------------------------------------------------
+node Restaurant_A {
+    in: wage;                              // Incoming wage channel from Consumer_Agent[cite: 1]
+    out: surplus_a = (wage) => (           // Evaluates net consumer surplus morphism[cite: 1]
+        net_surplus(85.0, 60.0, 0.0, wage)
+    );
+}
+
+// ----------------------------------------------------------------------------
+// Choice 2: Restaurant B (Casual Dining)
+// Characteristics: Balanced middle-tier cost and utility.
+//   - Base Utility: 55.0
+//   - Monetary Price: $20.00
+//   - Time Required: 1.00 hour (casual dining)
+// ----------------------------------------------------------------------------
+node Restaurant_B {
+    in: wage;                              // Incoming wage channel from Consumer_Agent[cite: 1]
+    out: surplus_b = (wage) => (           // Evaluates net consumer surplus morphism[cite: 1]
+        net_surplus(50.0, 40.0, 0.0, wage)
+    );
+}
+
+// ----------------------------------------------------------------------------
+// Choice 3: Delivery Platform
+// Characteristics: Convenience optimization. Higher markup, negligible time loss.
+//   - Base Utility: 50.0
+//   - Monetary Price: $25.00 (food + delivery/service fees)
+//   - Time Required: 0.20 hours (doorstep receipt)
+// ----------------------------------------------------------------------------
+node Delivery {
+    in: wage;                              // Incoming wage channel from Consumer_Agent[cite: 1]
+    out: surplus_d = (wage) => (           // Evaluates net consumer surplus morphism[cite: 1]
+        net_surplus(30.0, 80.0, 0.2, wage)
+    );
+}
+
+// ----------------------------------------------------------------------------
+// Choice 4: Self-Cooked Meal (Home Production)
+// Characteristics: Lowest grocery expense, highest domestic labor burden.
+//   - Base Utility: 45.0
+//   - Monetary Price: $7.00 (raw ingredients)
+//   - Time Required: 1.20 hours (prep, cooking, cleaning)
+// ----------------------------------------------------------------------------
+node Self_Cooked {
+    in: wage;                              // Incoming wage channel from Consumer_Agent[cite: 1]
+    out: surplus_s = (wage) => (           // Evaluates net consumer surplus morphism[cite: 1]
+        net_surplus(60.0, 15.0, 1.0, wage)
+    );
+}
+
+// ----------------------------------------------------------------------------
+// Decision Engine (Junction / Maximizer Node)
+// Aggregates payoff streams from all alternatives and extracts the upper envelope.
+// In-degree: 4 (Must wait until all 4 choice nodes finish evaluation)[cite: 2].
+// ----------------------------------------------------------------------------
+node Decision_Engine {
+    in: surplus_a, surplus_b, surplus_d, surplus_s;
+    out: best_surplus = (surplus_a, surplus_b, surplus_d, surplus_s) => (
+        max4(surplus_a, surplus_b, surplus_d, surplus_s)
+    );
+}
+
+
+// ============================================================================
+// 3. NETWORK TOPOLOGY (NET BLOCK)
+// ============================================================================
+// Declares directed communication channels between ports and sinks[cite: 1].
+// Syntax: <output_port>:<SourceNode> -> <DestinationNode>[cite: 1]
+NET {
+    // Layer 1 -> Layer 2: Broadcast wage endowment to all 4 alternative choices
+    wage:Consumer_Agent -> Restaurant_A
+    wage:Consumer_Agent -> Restaurant_B
+    wage:Consumer_Agent -> Delivery
+    wage:Consumer_Agent -> Self_Cooked
+
+    // Layer 2 -> Layer 3: Converge calculated payoffs into the Decision Engine
+    surplus_a:Restaurant_A -> Decision_Engine
+    surplus_b:Restaurant_B -> Decision_Engine
+    surplus_d:Delivery     -> Decision_Engine
+    surplus_s:Self_Cooked  -> Decision_Engine
+
+    // Layer 3 -> Output: Emit the global optimal surplus to the terminal return[cite: 1]
+    best_surplus:Decision_Engine -> return
+}

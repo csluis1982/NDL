@@ -1,0 +1,63 @@
+// ============================================================================
+// LCR Circuit Model in NDL (Network Description Language)
+// Nodes: Voltage Source, Resistor, Inductor, Capacitor, KVL Junction
+// ============================================================================
+
+// 1. Voltage Source (AC drive or step input)
+Node V_Source {
+    in: t;
+    out: v_in = (t) => (sin(2.0 * 3.14159 * 50.0 * t)); 
+}
+
+// 2. Resistor Node (Ohm's Law: v_R = R * i)
+Node Resistor {
+    in: i, R;
+    out: v_r = (i, R) => (i * R);
+}
+
+// 3. Inductor Node (Euler integration: i[k+1] = i[k] + (dt / L) * v_L)
+Node Inductor {
+    in: i_prev, v_L, dt, L;
+    out: i_next = (i_prev, v_L, dt, L) => (i_prev + (dt / L) * v_L);
+}
+
+// 4. Capacitor Node (Euler integration: v_C[k+1] = v_C[k] + (dt / C) * i)
+Node Capacitor {
+    in: v_prev, i, dt, C;
+    out: v_next = (v_prev, i, dt, C) => (v_prev + (dt / C) * i);
+}
+
+// 5. KVL Summing Node (Calculates remaining drop across L: v_L = v_in - v_R - v_C)
+Node KVL_Sum {
+    in: v_in, v_r, v_c;
+    out: v_l = (v_in, v_r, v_c) => (v_in - v_r - v_c);
+}
+
+// Global reusable morphism transforms
+FUNC {
+    def i, v, dt, L, C, R;
+    resistor_drop = (i, R) => (i * R);
+    inductor_state = (i, v, dt, L) => (i + (dt / L) * v);
+    capacitor_state = (v, i, dt, C) => (v + (dt / C) * i);
+    kvl_balance = (v_in, v_r, v_c) => (v_in - v_r - v_c);
+}
+
+// Network Topology & Feedback Channels
+NET {
+    // Drive input into the KVL loop
+    v_in:V_Source => KVL_Sum
+
+    // Component drops feeding the loop equation
+    v_r:Resistor  => KVL_Sum
+    v_c:Capacitor => KVL_Sum
+
+    // Inductor receives voltage drop and updates the circulating loop current
+    v_l:KVL_Sum   => Inductor
+
+    // Circulating series current feeds both Resistor and Capacitor
+    i_next:Inductor => Resistor
+    i_next:Inductor => Capacitor
+
+    // Outputs routing to terminal monitoring
+    v_c:Capacitor => END
+}

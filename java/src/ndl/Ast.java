@@ -1,0 +1,87 @@
+package ndl;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** The syntax tree, exactly as written in the source. */
+final class Ast {
+    interface Expr { Token at(); }
+    record Num(Token at, double value) implements Expr {}
+    record Var(Token at, String name) implements Expr {}
+    record Call(Token at, String name, List<Expr> args) implements Expr {}
+    record Unary(Token at, String op, Expr arg) implements Expr {}
+    record Binary(Token at, String op, Expr left, Expr right) implements Expr {}
+    record Cond(Token at, Expr test, Expr yes, Expr no) implements Expr {}
+
+    /** Sum(x: a, y: b) */
+    record NodeCall(Token at, String name, List<Token> argNames, List<Expr> args) implements Expr {}
+    /** inst.port */
+    record Member(Token at, Expr base, Token port) implements Expr {}
+    /** [a, b, c] */
+    record ArrayLit(Token at, List<Expr> items) implements Expr {}
+    /** [body for name in lo..hi], hi not included */
+    record Comp(Token at, Expr body, Token var, Expr lo, Expr hi) implements Expr {}
+    /** base[index] */
+    record Index(Token at, Expr base, Expr index) implements Expr {}
+
+    /** params is null when the body is a plain expression instead of "(a,b) => ...". */
+    record Lambda(List<Token> params, Expr body) {}
+    /** inputs is null in the old syntax. */
+    record Func(Token name, Lambda lambda, List<Input> inputs) {
+        Func(Token name, Lambda lambda) { this(name, lambda, null); }
+    }
+    /** dims holds the sizes of an array, as in Num[2][3]; it is empty for one number. */
+    record Input(Token name, double initial, boolean hasDefault, List<Expr> dims) {
+        Input(Token name, double initial, boolean hasDefault) { this(name, initial, hasDefault, List.of()); }
+    }
+    /** dims is null when the let gives no type. */
+    record Let(Token name, Expr value, List<Expr> dims) {
+        Let(Token name, Expr value) { this(name, value, null); }
+    }
+    record Alias(Token name, Token target) {}
+    static final class Output {
+        final Token name;
+        Lambda lambda;
+        List<Expr> dims = List.of();
+        Output(Token name) { this.name = name; }
+    }
+    static final class NodeDecl {
+        final Token name;
+        final List<Input> inputs = new ArrayList<>();
+        final List<Output> outputs = new ArrayList<>();
+        NodeDecl(Token name) { this.name = name; }
+    }
+    static final class NetDecl {
+        final Token keyword, label, name;
+        final List<Input> inputs = new ArrayList<>();
+        /** Input name -> net, for inputs written "a: net A". */
+        final java.util.Map<String, Token> netInputs = new java.util.HashMap<>();
+        final List<Token> outputs = new ArrayList<>();
+        /** Output name -> array sizes, for outputs that are arrays. */
+        final java.util.Map<String, List<Expr>> outputDims = new java.util.HashMap<>();
+        final List<Let> lets = new ArrayList<>();
+        final List<Let> results = new ArrayList<>();
+        /** label may be null. */
+        NetDecl(Token keyword, Token label, Token name) { this.keyword = keyword; this.label = label; this.name = name; }
+    }
+    /** port and cast may be null. */
+    record Link(Token port, Token source, Token cast, Token target) {}
+
+    final List<NodeDecl> nodes = new ArrayList<>();
+    final List<Func> funcs = new ArrayList<>();
+    final List<Link> links = new ArrayList<>();
+    final List<Token> mentioned = new ArrayList<>();
+    final List<Expr> returns = new ArrayList<>();
+    Token net;
+
+    // ---- new syntax only ----
+    boolean modern, old;
+    final List<Alias> aliases = new ArrayList<>();
+    final List<Token> typesUsed = new ArrayList<>();
+    /** const N = 3; in source order. */
+    final List<Let> consts = new ArrayList<>();
+    /** Hidden lets that hold an array element from the step before; they never warn. */
+    final java.util.Set<String> delays = new java.util.HashSet<>();
+    /** In source order; the last one is the one that runs. */
+    final List<NetDecl> nets = new ArrayList<>();
+}
