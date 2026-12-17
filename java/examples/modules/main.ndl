@@ -1,0 +1,33 @@
+// A project of three files: Gates.ndl, Adder.ndl (which imports Gates) and this one.
+//
+// "import Adder;" reads Adder.ndl from this folder. Its nets are then Adder.Half and
+// Adder.Full. This file does not import Gates, so it cannot use Gates.xor itself.
+//
+// Add4 adds two numbers from 0 to 15 with four full adders, bit by bit, like a computer.
+// Check compares it with plain arithmetic: same stays 1 for every x and y.
+// Run it:  java -jar build/ndl.jar run examples/modules/main.ndl x=9 y=12
+import Adder;
+
+type Num = Float;
+const BITS = 4;
+
+net Add4(x: Num = 5, y: Num = 6) -> (sum: Num, carry: Num) {
+    // The bits of x and y, lowest first: 6 is [0, 1, 1, 0].
+    let a = [floor(x / 2 ^ i) % 2 for i in 0..BITS];
+    let b = [floor(y / 2 ^ i) % 2 for i in 0..BITS];
+
+    let f0 = Adder.Full(a: a[0], b: b[0], cin: 0);
+    let f1 = Adder.Full(a: a[1], b: b[1], cin: f0.carry);
+    let f2 = Adder.Full(a: a[2], b: b[2], cin: f1.carry);
+    let f3 = Adder.Full(a: a[3], b: b[3], cin: f2.carry);
+
+    sum = f0.sum + 2 * f1.sum + 4 * f2.sum + 8 * f3.sum;
+    carry = f3.carry;
+}
+
+net Plus(x: Num = 5, y: Num = 6) -> (sum: Num, carry: Num) {
+    sum = (x + y) % 16;
+    carry = x + y >= 16;
+}
+
+net Check = compare(Add4, Plus);

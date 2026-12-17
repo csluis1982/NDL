@@ -25,7 +25,7 @@ You need no programming experience. If you can write `y = 2 * x + 1`, you can wr
 5. [Nets: joining the boxes](#5-nets-joining-the-boxes)
 6. [Time and loops](#6-time-and-loops)
 7. [Funcs: reusable formulas](#7-funcs-reusable-formulas)
-8. [Nets inside nets](#8-nets-inside-nets)
+8. [Nets inside nets](#8-nets-inside-nets), comparing them, and projects of several files (modules)
 9. [Arrays: many numbers at once](#9-arrays-many-numbers-at-once)
 10. [The simulator window](#10-the-simulator-window)
 11. [The command line, runnable jars and C](#11-the-command-line-runnable-jars-and-c)
@@ -318,6 +318,109 @@ In the graph a nested net is drawn as one box. A net cannot contain itself.
 - **Short names:** `net A Sort4(...)` can be called by either `A` or `Sort4`.
 - **A whole net as an input:** `net Merge(a: net A, b: net A)`. See `examples/sort8.ndl`.
 
+### Comparing, merging and splitting nets
+
+Three one-line declarations make a new net out of nets you already have. Write them at the
+top level, below the nets they use:
+
+```ndl
+net Check = compare(A, B);      // do A and B do the same thing?
+net Both  = merge(A, B);        // A and B in one net
+net Half  = split(Both, out1);  // only some outputs of a net
+```
+
+Each result is an ordinary net: it runs, nests and compiles like one you wrote yourself. If it
+is the last net in the file, it is the one that runs.
+
+**compare(A, B)** runs A and B side by side, on the same inputs, at every step. Its outputs:
+
+- `same` is 1 while every output that A and B both have is equal, and 0 as soon as one differs;
+- `diff_o`, for each shared output `o`, is A's `o` minus B's `o`, so you can see by how much.
+
+Inputs with the same name are shared: one value goes to both. This is how you check that a new
+version of a net still does what the old one did, even if it is built quite differently:
+
+```ndl
+type Num = Float;
+
+net XorLogic(a: Num = 0, b: Num = 1) -> (out: Num) { out = (a || b) && !(a && b); }
+net XorSum(a: Num = 0, b: Num = 1) -> (out: Num) { out = (a + b) % 2; }
+
+net CheckXor = compare(XorLogic, XorSum);
+```
+
+With `a = 1, b = 1` the two agree (`same` is 1). With `a = 2, b = 0` they don't (`same` is 0,
+`diff_out` is 1): both are right for 0 and 1, but not for other numbers. In the simulator,
+try the input `a` as the formula `round(t) % 3` to watch `same` change as time goes on.
+
+**merge(A, B)** puts A and B in one net. Inputs with the same name are shared, as in `compare`.
+Every output of both is kept; an output name that both have becomes `A_o` and `B_o` (or `x_o`
+and `y_o` when you merge a net with itself).
+
+**split(N, o1, o2, ...)** keeps only the outputs you name, and only what they need: lets and
+inputs that no kept output uses are left out. Splitting a merged net by A's outputs gives A back.
+
+| You get | When |
+|---|---|
+| `compare takes two nets, as in compare(A, B)` | one name, or three |
+| `'Y' must be defined above this line ...` | the net comes later in the file; move it up |
+| `... have no output with the same name, so there is nothing to compare` | compare matches outputs by name |
+| `input 'x' is Num[3] in 'A' but Num[2] in 'B' ...` | a shared input must be the same size in both |
+| warning: `not compared, because the other net has no output of that name` | an output only one net has |
+
+`examples/nets.ndl` has all three, with a counter that is compared to the clock.
+
+### Projects of several files: modules
+
+When a program grows, split it into files. A file that starts with `module Name;` is a
+**module**: other files can use everything it declares (types, consts, nodes, funcs and nets)
+by writing the module's name and a dot in front.
+
+```ndl
+// Gates.ndl
+module Gates;
+type Bit = Float;
+func and(a: Bit, b: Bit) -> (y: Bit) { y = a && b; }
+func xor(a: Bit, b: Bit) -> (y: Bit) { y = (a || b) && !(a && b); }
+```
+
+```ndl
+// main.ndl, in the same folder
+import Gates;
+type Num = Float;
+
+net Half(a: Num = 1, b: Num = 1) -> (sum: Num, carry: Num) {
+    sum = Gates.xor(a, b);
+    carry = Gates.and(a, b);
+}
+```
+
+- **`import Gates;`** reads `Gates.ndl` from the same folder as the file that imports it.
+  Imports go at the top of the file, after the `module` line if there is one.
+- **`import Gates as G;`** gives the module a shorter name: `G.xor(a, b)`.
+- **Everything** in the module can be used this way: `Gates.Bit` as a type, `Shapes.SIDES` as a
+  const, `Adder.Full(a: x, b: y, cin: 0)` as a net, and `compare(Adder.Full, MyFull)`.
+- **Inside the module** its own names need no dot. A module can import other modules, but two
+  modules cannot import each other.
+- **Names don't clash:** your file can have its own `xor` next to `Gates.xor`.
+- **Which net runs?** The last net of the file you open. The nets of an imported module never
+  run by themselves, so the main file needs a net of its own. If you open a module on its own,
+  its last net runs, which is handy for trying it out.
+- **Mistakes in a module** are shown at its `import` line, as
+  `in Gates.ndl line 5: unknown name 'x'`. Open the module to fix them; its warnings show there too.
+
+`examples/modules/` is a small project: `Gates.ndl`, `Adder.ndl` (which imports Gates) and
+`main.ndl`, which builds a 4-bit adder from them and compares it with plain `+`.
+
+| You get | When |
+|---|---|
+| `cannot find module 'Gates': there is no Gates.ndl in ...` | the file is missing, or is in another folder |
+| `Plain.ndl is not a module: add the line  module Plain;  at its top` | the file has no `module` line |
+| `'xor' is in module Gates: write Gates.xor` | the dot in front was forgotten |
+| `module 'Gates' has no node, net, func or const called 'nand'` | a typing mistake after the dot |
+| `imports go at the top of the file ...` | move the `import` line up |
+| `modules cannot import each other in a circle: ...` | A imports B and B imports A |
+
 ## 9. Arrays: many numbers at once
 
 When you have many numbers of the same kind, such as the readings of ten sensors, or the
@@ -530,6 +633,9 @@ All of these are in the `examples` folder.
   `ski.awk` prints its answer as text.
 - **`ski.ndl`**: an SKI machine: it compiles a lambda program and then runs it.
 - **`ski_term.sh`**: a terminal where you type lambda terms and watch `ski.ndl` run them.
+- **`nets.ndl`**: `compare`, `merge` and `split` on small nets (section 8).
+- **`modules/`**: a project of three files that import each other: a 4-bit adder made of gates (section 8).
+- **`bst.ndl`**: a binary search tree kept in arrays; draw it with `bst.awk`.
 
 ### The neural network, explained
 
@@ -767,6 +873,47 @@ So if you change `ski.ndl`, for example a rule or `N`, the terminal uses your ch
 machine on its next run. With 64 codes it has less room than the stand-alone terminal, and
 long runs are slower; `plus two three` needs the stand-alone one, or `N = 128`.
 
+### The lambdac terminal
+
+The editor has a fourth tab for **lambdac**, the lambda calculus compiler in `~/lambda/lambdac`
+(see its own `MANUAL.md` for the language). Press **Ctrl+L** (Simulate > lambdac Terminal) or
+click the **lambdac terminal** tab, and type at the `λ>` line. It doesn't matter which file
+is open in the editor.
+
+```text
+λ> sq x = x * x
+  sq defined
+λ> sq 12
+144
+λ> fact n = if n < 2 then 1 else n * fact (n - 1); fact 10
+3628800
+  fact defined
+λ> sq y
+  error: unbound variable 'y'
+```
+
+- **Definitions** (`name = ...`, or `name x y = ...` for functions) are kept for the rest of
+  the session. Typing one again replaces it.
+- **Expressions** are compiled by lambdac together with every definition, run, and what they
+  print is shown. Several items go on one line, separated by `;`, as in a `.lmb` file.
+- **Mistakes** say where they are: `error in the definition of bad: ...`. A definition with a
+  mistake is not kept, so fix it and type it again.
+- **Esc** or **Stop** ends a program that runs too long; on its own a run stops after 10 s.
+
+| Command | What it does |
+|---|---|
+| `:defs`, `:show sq` | the names defined so far; the text of one, or of all |
+| `:forget sq`, `:reset` | forget one definition, or all of them |
+| `:c sq 3`, `:asm sq 3` | show the C, or the x86-64 assembly, that lambdac makes |
+| `:ir sq 3`, `:ast sq 3` | lambdac's own view of the program |
+| `:target nasm`, `:target c` | run programs as assembly, or as C (the default) |
+| `:timeout 30` | let a run take up to 30 seconds |
+| `:load file.lmb`, `:save file.lmb` | run a lambdac file here and keep its definitions; write the definitions to a file |
+| `:lambdac path` | use another lambdac (it is looked for in `$LAMBDAC`, `~/lambda/lambdac`, then the PATH) |
+| `:clear`, `:help` | empty the screen; list the commands |
+
+Try `:load ~/lambda/lambdac/examples/church.lmb`, then `toInt (times two three)`.
+
 ### Checking the SKI machine with lambdac
 
 The machine gives the right answers for its examples, but is the **compiled code** right in
@@ -854,6 +1001,14 @@ net Name(t: Num, dt: Num, p: Num = 1, v: Num[N]) -> (o: Num, arr: Num[N]) {
     arr = v * 2;
 }
                                           the last net in the file runs
+
+net Check = compare(A, B);                same, and diff_o for each output o both have
+net Both  = merge(A, B);                  both in one net; shared inputs; A_o and B_o
+net Half  = split(Both, A_o);             only those outputs, and what they need
+
+module Gates;                             first line of a file that others can import
+import Gates;                             then Gates.xor(a, b), Gates.Bit, Gates.Half(a: 1, b: 0)
+import Gates as G;                        then G.xor(a, b)
 
 maths    + - * / % ^   == != < <= > >=   && || !   test ? a : b   PI
          sin cos tan asin acos atan tanh exp log sqrt abs floor ceil round sign min max pow

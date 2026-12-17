@@ -28,7 +28,7 @@ public final class Main {
     private static int cli(String[] a) {
         if (a.length < 2) return usage();
         try {
-            Compiler.Result r = Compiler.check(Files.readString(Path.of(a[1])));
+            Compiler.Result r = Compiler.check(Files.readString(Path.of(a[1])), Path.of(a[1]));
             for (Diag d : r.diags()) System.err.println(a[1] + ":" + d);
             if (!r.ok()) return 1;
             switch (a[0]) {

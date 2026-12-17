@@ -14,10 +14,16 @@ final class Parser {
     private final Ast ast = new Ast();
     private int p;
     private boolean expressionOnly;
+    /** The names this file knows modules by (its imports and their "as" names) -> module name. */
+    private final java.util.Map<String, String> modules = new java.util.HashMap<>();
 
-    private Parser(String src, List<Diag> diags) {
+    private Parser(String src, List<Diag> diags) { this(src, diags, 0); }
+
+    /** offset moves every position, so that code from another file can be told apart (see Modules). */
+    private Parser(String src, List<Diag> diags, int offset) {
         this.diags = diags;
-        for (Token t : Lexer.scan(src)) {
+        for (Token t0 : Lexer.scan(src)) {
+            Token t = offset == 0 ? t0 : new Token(t0.kind(), t0.text(), t0.line(), t0.col(), t0.start() + offset, t0.end() + offset);
             if (t.kind() == Token.Kind.BAD) {
                 diags.add(Diag.error(t, t.text().startsWith("/*") ? "this comment is never closed with */"
                         : Character.isDigit(t.text().charAt(0)) ? "number is too large"
@@ -27,6 +33,8 @@ final class Parser {
     }
 
     static Ast parse(String src, List<Diag> diags) { return new Parser(src, diags).program(); }
+
+    static Ast parse(String src, List<Diag> diags, int offset) { return new Parser(src, diags, offset).program(); }
 
     /** Parses one expression on its own, such as a simulator input. Returns null on error. */
     static Ast.Expr parseExpr(String src, List<Diag> diags) {
@@ -55,6 +63,25 @@ final class Parser {
         return next();
     }
 
+    /** A name that may belong to an imported module: Shapes.Disc, or S.Disc after "import Shapes as S".
+     *  The token it gives always says Shapes.Disc, and covers the whole of what was written. */
+    private Token qualified(String what) {
+        Token t = ident(what);
+        String m = modules.get(t.text());
+        if (m == null || !cur().isSym(".") || peek(1).kind() != Token.Kind.IDENT) return t;
+        next();
+        Token n = next();
+        return new Token(Token.Kind.IDENT, m + "." + n.text(), t.line(), t.col(), t.start(), n.end());
+    }
+
+    private boolean moduleLine() { return cur().is("module") && peek(1).kind() == Token.Kind.IDENT && peek(2).isSym(";"); }
+    private boolean importLine() { return cur().is("import") && peek(1).kind() == Token.Kind.IDENT && (peek(2).isSym(";") || peek(2).is("as")); }
+
+    /** net X = compare( */
+    private boolean netOp() {
+        return cur().is("net") && peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("=");
+    }
+
     /** net A Sort4( */
     private boolean labelledNet() {
         return cur().is("net") && peek(1).kind() == Token.Kind.IDENT && peek(2).kind() == Token.Kind.IDENT && peek(3).isSym("(");
@@ -66,7 +93,7 @@ final class Parser {
         if (t.is("node") || t.is("func") || t.is("net")) {
             if (peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("(")) return true;
         }
-        if (labelledNet()) return true;
+        if (labelledNet() || netOp() || moduleLine() || importLine()) return true;
         if (t.isWord("node")) return peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("{");
         if (t.isWord("func")) return peek(1).isSym("{");
         if (t.isWord("net")) return peek(1).isSym("{") || peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("{");
@@ -74,15 +101,23 @@ final class Parser {
     }
 
     // ---- blocks ----
+    /** True once something other than module and import lines has been read. */
+    private boolean started;
+
     private Ast program() {
         while (cur().kind() != Token.Kind.EOF) {
             try {
                 boolean signature = peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("(");
-                if (cur().is("type")) { mode(true); alias(); }
+                boolean header = moduleLine() || importLine();
+                if (!header) started = true;
+                if (moduleLine()) { mode(true); moduleName(); }
+                else if (importLine()) { mode(true); importModule(); }
+                else if (cur().is("type")) { mode(true); alias(); }
                 else if (cur().is("const") && peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("=")) { mode(true); constant(); }
                 else if (signature && cur().is("node")) { mode(true); newNode(); }
                 else if (signature && cur().is("func")) { mode(true); newFunc(); }
                 else if ((signature || labelledNet()) && cur().is("net")) { mode(true); newNet(); }
+                else if (netOp()) { mode(true); netOperation(); }
                 else if (cur().isWord("node")) { mode(false); node(); }
                 else if (cur().isWord("func")) { mode(false); func(); }
                 else if (cur().isWord("net")) { mode(false); net(); }
@@ -101,11 +136,38 @@ final class Parser {
     }
 
     // ---- new syntax ----
+    /** module Shapes; */
+    private void moduleName() {
+        Token kw = next();
+        Token name = next();
+        next();
+        if (started || !ast.imports.isEmpty() || ast.module != null)
+            diags.add(Diag.error(kw, "'module " + name.text() + ";' must be the first line of the file, before any import"));
+        else if (name.text().contains("$")) diags.add(Diag.error(name, "a module name cannot contain '$'"));
+        else ast.module = name;
+    }
+
+    /** import Shapes;   import Shapes as S; */
+    private void importModule() {
+        Token kw = next();
+        Token name = next();
+        Token as = null;
+        if (cur().is("as")) { next(); as = ident("a short name for the module"); }
+        expect(";");
+        if (started) { diags.add(Diag.error(kw, "imports go at the top of the file, before any type, const, node, func or net")); return; }
+        for (Ast.Import i : ast.imports)
+            if (i.name().text().equals(name.text())) { diags.add(Diag.error(name, "module '" + name.text() + "' is imported twice")); return; }
+        String called = (as == null ? name : as).text();
+        if (modules.containsKey(called)) { diags.add(Diag.error(as == null ? name : as, "'" + called + "' already names a module")); return; }
+        modules.put(called, name.text());
+        ast.imports.add(new Ast.Import(name, as));
+    }
+
     private void alias() {
         next();
         Token name = ident("a type name");
         expect("=");
-        ast.aliases.add(new Ast.Alias(name, ident("a type")));
+        ast.aliases.add(new Ast.Alias(name, qualified("a type")));
         expect(";");
     }
 
@@ -138,12 +200,12 @@ final class Parser {
             if (cur().is("net") && peek(1).kind() == Token.Kind.IDENT) {
                 if (nets == null) throw fail("only the inputs of a net can be nets");
                 next();
-                nets.put(name.text(), next());
+                nets.put(name.text(), qualified("a net name"));
                 if (cur().isSym("[")) throw fail("an input cannot be an array of nets");
                 xs.add(new Ast.Input(name, 1.0, false));
                 continue;
             }
-            ast.typesUsed.add(ident("a type"));
+            ast.typesUsed.add(qualified("a type"));
             List<Ast.Expr> ds = dims();
             boolean has = defaults && accept("=");
             xs.add(new Ast.Input(name, has ? number() : 1.0, has, ds));
@@ -223,12 +285,33 @@ final class Parser {
             if (let) next();
             Token name = ident("let or an output name");
             List<Ast.Expr> ds = null;
-            if (let && accept(":")) { ast.typesUsed.add(ident("a type")); ds = dims(); }
+            if (let && accept(":")) { ast.typesUsed.add(qualified("a type")); ds = dims(); }
             expect("=");
             (let ? d.lets : d.results).add(new Ast.Let(name, expr(), ds));
             expect(";");
         }
         ast.nets.add(d);
+    }
+
+    /** net Check = compare(A, B);   net Both = merge(A, B);   net Half = split(Both, out1, out2); */
+    private void netOperation() {
+        Token kw = next();
+        Token name = ident("a net name");
+        expect("=");
+        Token op = ident("compare, merge or split");
+        if (!op.is("compare") && !op.is("merge") && !op.is("split")) {
+            diags.add(Diag.error(op, "expected compare, merge or split but found '" + op.text() + "'"));
+            throw new Fail();
+        }
+        expect("(");
+        List<Token> args = new ArrayList<>();
+        if (!cur().isSym(")")) do args.add(args.isEmpty() || !op.is("split") ? qualified("a net name") : ident("an output name")); while (accept(","));
+        expect(")");
+        expect(";");
+        Ast.NetDecl d = new Ast.NetDecl(kw, null, name);
+        ast.net = kw;
+        ast.nets.add(d);
+        ast.netOps.put(d, new Ast.NetOp(kw, name, op, args));
     }
 
     // ---- old syntax ----
@@ -395,7 +478,7 @@ final class Parser {
         if (accept("(")) { Ast.Expr e = expr(); expect(")"); return e; }
         if (t.isSym("[")) return array();
         if (t.kind() != Token.Kind.IDENT) throw fail("expected a value but found " + shown());
-        next();
+        t = qualified("a value");
         if (!accept("(")) return new Ast.Var(t, t.text());
         List<Ast.Expr> args = new ArrayList<>();
         if (cur().kind() == Token.Kind.IDENT && peek(1).isSym(":")) {

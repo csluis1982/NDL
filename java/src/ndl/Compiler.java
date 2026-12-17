@@ -25,15 +25,26 @@ public final class Compiler {
 
     public static final String CLASS = "NdlProgram";
 
-    public static Result check(String src) {
+    public static Result check(String src) { return check(src, null); }
+
+    /** file is where src was read from; imported modules are looked for next to it. */
+    public static Result check(String src, Path file) {
         List<Diag> ds = new ArrayList<>();
         Network n = null;
+        Ast ast = null;
         try {
-            Ast ast = Parser.parse(src, ds);
+            ast = Parser.parse(src, ds);
+            if (ast.modern && ds.stream().noneMatch(Diag::isError)) Modules.link(ast, ds, file);
+            if (ast.modern && ds.stream().noneMatch(Diag::isError)) NetOps.expand(ast, ds);
             if (ast.modern && ds.stream().noneMatch(Diag::isError)) ArrayExpander.expand(ast, ds);
             if (ds.stream().noneMatch(Diag::isError)) n = ast.modern ? NetBuilder.build(ast, ds) : Linker.link(ast, ds);
         } catch (StackOverflowError e) {
             ds.add(new Diag(Diag.Level.ERROR, "an expression is nested too deeply", 1, 1, 0, 0));
+        }
+        if (ast != null && !ast.origins.isEmpty()) {
+            List<Diag> placed = new ArrayList<>();
+            for (Diag d : ds) { Diag p = Modules.place(ast, d); if (p != null) placed.add(p); }
+            ds = placed;
         }
         ds = new ArrayList<>(new java.util.LinkedHashSet<>(ds)); // a net used twice reports its mistakes once
         boolean bad = ds.stream().anyMatch(Diag::isError);
@@ -53,12 +64,12 @@ public final class Compiler {
         s.append("    static final double[] in = {").append(join(ext.stream().map(e -> num(e.in().value)).toList())).append("};\n\n");
 
         Map<String, String> funcNames = new HashMap<>();
-        for (Network.Func f : net.funcs.values()) funcNames.put(f.name(), "f_" + f.name());
+        for (Network.Func f : net.funcs.values()) funcNames.put(f.name(), "f_" + f.name().replace('.', '$'));
         for (Network.Func f : net.funcs.values()) {
             Map<String, String> scope = new HashMap<>();
             List<String> ps = new ArrayList<>();
             for (String p : f.params()) { scope.put(p, "p" + ps.size()); ps.add("double p" + ps.size()); }
-            s.append("    static double f_").append(f.name()).append("(").append(join(ps)).append(") { return ")
+            s.append("    static double f_").append(f.name().replace('.', '$')).append("(").append(join(ps)).append(") { return ")
              .append(java(f.body(), scope, net)).append("; }\n");
         }
         for (Network.Node n : net.nodes) {
@@ -134,11 +145,11 @@ public final class Compiler {
         if (e instanceof Ast.Num n) return num(n.value());
         if (e instanceof Ast.Var v) {
             String local = scope.get(v.name());
-            return local != null ? local : net.funcs.containsKey(v.name()) ? "f_" + v.name() + "()" : "Math.PI";
+            return local != null ? local : net.funcs.containsKey(v.name()) ? "f_" + v.name().replace('.', '$') + "()" : "Math.PI";
         }
         if (e instanceof Ast.Call c) {
             List<String> args = c.args().stream().map(a -> java(a, scope, net)).toList();
-            if (net.funcs.containsKey(c.name())) return "f_" + c.name() + "(" + join(args) + ")";
+            if (net.funcs.containsKey(c.name())) return "f_" + c.name().replace('.', '$') + "(" + join(args) + ")";
             return String.format(Builtins.ALL.get(c.name()).template(), args.toArray());
         }
         if (e instanceof Ast.Unary u) {

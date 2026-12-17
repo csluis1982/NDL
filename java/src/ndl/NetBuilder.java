@@ -51,11 +51,12 @@ final class NetBuilder {
     }
 
     static Network build(Ast ast, List<Diag> diags) {
-        NetBuilder b = new NetBuilder(ast, diags, ast.nets.isEmpty() ? null : ast.nets.get(ast.nets.size() - 1));
+        boolean none = ast.nets.isEmpty() || ast.noTop;
+        NetBuilder b = new NetBuilder(ast, diags, none ? null : ast.nets.get(ast.nets.size() - 1));
         b.run();
         // Nets the last one never uses are still checked.
         Set<Ast.NetDecl> seen = new HashSet<>(b.reached);
-        for (int i = ast.nets.size() - 2; i >= 0; i--) {
+        for (int i = ast.nets.size() - (none ? 1 : 2); i >= 0; i--) {
             if (seen.contains(ast.nets.get(i))) continue;
             NetBuilder other = new NetBuilder(ast, diags, ast.nets.get(i));
             other.run();
@@ -74,6 +75,7 @@ final class NetBuilder {
         for (Ast.NodeDecl d : ast.nodes) checkNode(d);
         for (Ast.NetDecl d : ast.nets) checkNet(d);
         if (top == null) {
+            if (ast.module != null) return;   // a module of nodes and funcs only: checked, nothing to run
             Token t = ast.nodes.isEmpty() ? new Token(Token.Kind.EOF, "", 1, 1, 0, 0) : ast.nodes.get(0).name;
             error(t, "the program has no net");
         }

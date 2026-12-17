@@ -1,0 +1,81 @@
+// A binary search tree.
+//
+// NDL has no pointers, no null and no recursion: a net is a fixed set of boxes that all work
+// at once, every step. So the tree lives in arrays, and a node is a position in them:
+//
+//   key[j]    the key stored in node j
+//   left[j]   the position of its left child, or -1 for none
+//   right[j]  the position of its right child, or -1 for none
+//
+// Node 0 is the root. Recursion becomes time: each step goes ONE level down the tree.
+// First the keys of the list are inserted, one after another. Then the tree is searched for
+// the input find. Change find while it runs and the search starts again from the root.
+//
+// Run it:  java -jar build/ndl.jar run examples/bst.ndl --steps 30 find=7 | awk -f examples/bst.awk
+//          (add -v all=1 after awk to see the tree grow step by step)
+type Num = Float;
+
+const N = 16;       // room for 16 keys
+const NONE = -1;    // "no child"
+
+net BST(t: Num, dt: Num, list: Num = 0, given: Num[N] = 0, count: Num = 0, find: Num = 7)
+    -> (key: Num[N], left: Num[N], right: Num[N], size: Num, height: Num,
+        inserting: Num, found: Num, done: Num, depth: Num) {
+    // The keys to insert. With list = -1 it takes the first count numbers of given instead.
+    let lists = [
+        [8, 3, 10, 1, 6, 14, 4, 7, 13, 0, 0, 0, 0, 0, 0, 0],    // 0: a bushy tree, height 4
+        [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0]        // 1: sorted keys make a chain, height 8
+    ];
+    let counts = [9, 8];
+    let keys = list < 0 ? given : lists[max(list, 0)];
+    let many = list < 0 ? count : counts[max(list, 0)];
+
+    // ---- The tree now: empty at the start, then what the last step made ----
+    let start = t < dt / 2;
+    let k   = start ? [0 for j in 0..N] : nk;        // nk, nl, ... are defined below,
+    let l   = start ? [NONE for j in 0..N] : nl;     // so these read their values
+    let r   = start ? [NONE for j in 0..N] : nr;     // from the step before
+    let lev = start ? [0 for j in 0..N] : nlev;      // how deep each node is
+    let n   = start ? 0 : nn;                        // how many nodes there are
+    let i   = start ? 0 : ni;                        // which key of the list is next
+    let cur = start ? 0 : ncur;                      // the node we are standing on
+    let d   = start ? 0 : nd;                        // how deep cur is
+    let target = start ? find : ntarget;             // the key the search is looking for
+
+    // ---- Look at where we stand ----
+    let adding = i < many;                           // still inserting the list?
+    let x = adding ? keys[min(i, N - 1)] : find;     // the key we are walking towards
+    let empty = n == 0;
+    let here = k[cur];
+    let goLeft = x < here;
+    let child = goLeft ? l[cur] : r[cur];
+    let hit = !empty && x == here;
+    let bottom = empty || (!hit && child == NONE);   // nowhere further to go
+    let restart = !adding && find != target;         // find has changed: back to the root
+
+    // ---- Inserting: hang x where the walk ends, at position n ----
+    let add = adding && bottom && n < N;
+    let nk   = [add && j == n ? x : k[j] for j in 0..N];
+    let nl   = [add && !empty && goLeft && j == cur ? n : l[j] for j in 0..N];
+    let nr   = [add && !empty && !goLeft && j == cur ? n : r[j] for j in 0..N];
+    let nlev = [add && j == n ? (empty ? 0 : d + 1) : lev[j] for j in 0..N];
+    let nn = n + add;
+
+    // ---- Move: one level down, or back to the root for the next key ----
+    let next = adding && (bottom || hit);            // this key is in (a repeat is skipped)
+    let ni = i + next;
+    let down = !bottom && !hit;
+    let ncur = next || restart ? 0 : (down ? child : cur);
+    let nd   = next || restart ? 0 : (down ? d + 1 : d);
+    let ntarget = restart ? find : target;
+
+    key = k;
+    left = l;
+    right = r;
+    size = n;
+    height = empty ? 0 : max((j < n ? lev[j] + 1 : 0) for j in 0..N);
+    inserting = adding;
+    found = !adding && !restart && hit;
+    done = !adding && !restart && (hit || bottom);
+    depth = d;
+}

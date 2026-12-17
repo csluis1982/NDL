@@ -84,4 +84,17 @@ final class Ast {
     final java.util.Set<String> delays = new java.util.HashSet<>();
     /** In source order; the last one is the one that runs. */
     final List<NetDecl> nets = new ArrayList<>();
+    /** net X = compare(A, B); and the like. args are net names, then output names for split. */
+    record NetOp(Token keyword, Token name, Token op, List<Token> args) {}
+    /** module Shapes; at the top of the file, or null. */
+    Token module;
+    /** import Shapes;  or  import Shapes as S;  alias is null in the first. */
+    record Import(Token name, Token alias) {}
+    final List<Import> imports = new ArrayList<>();
+    /** True when the file itself has no net, so none of the imported nets runs. */
+    boolean noTop;
+    /** Where the code of each imported module came from; see Modules. */
+    final List<Modules.Origin> origins = new ArrayList<>();
+    /** The empty nets in "nets" that NetOps fills in, each with the operation that makes it. */
+    final java.util.Map<NetDecl, NetOp> netOps = new java.util.LinkedHashMap<>();
 }

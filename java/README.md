@@ -17,6 +17,7 @@ New to NDL? Start with [MANUAL.md](MANUAL.md), a step-by-step guide for beginner
 | Ctrl+F9 | Compile to C source |
 | F12 | Show the program as C, in a tab next to the simulator |
 | Ctrl+T | The SKI terminal: type lambda terms, run them on examples/ski.ndl |
+| Ctrl+L | The lambdac terminal: definitions and expressions, compiled and run by lambdac |
 | F5 | Load the program into the simulator |
 | F6 | Run or pause |
 | F8 | Run one step |
@@ -76,6 +77,24 @@ See `examples/`. The smallest program:
 - **Other net inputs** are set by you and start at 1, or at their default.
 - **Maths:** `+ - * / % ^`, comparisons, `&& || !`, `test ? a : b`, `PI`, and
   sin cos tan asin acos atan tanh exp log sqrt abs floor ceil round sign min max pow.
+
+### Comparing, merging and splitting nets
+
+    net Check = compare(A, B);    // same = 1 while A and B give equal outputs; diff_o = A.o - B.o
+    net Both  = merge(A, B);      // A and B in one net; inputs with the same name are shared
+    net Half  = split(Both, A_o); // only the named outputs, and only what they need
+
+The results are ordinary nets. See `examples/nets.ndl` and section 8 of the manual.
+
+### Modules
+
+    // Gates.ndl                         // main.ndl, in the same folder
+    module Gates;                        import Gates;          // or: import Gates as G;
+    type Bit = Float;                    type Num = Float;
+    func xor(a: Bit, b: Bit) -> ...      net M(a: Num, b: Num) -> (o: Num) { o = Gates.xor(a, b); }
+
+A module's types, consts, nodes, funcs and nets are used as `Gates.name`. Modules may import
+other modules. Mistakes in a module are shown at the import line. See `examples/modules/`.
 
 ### Arrays
 

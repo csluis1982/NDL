@@ -1,0 +1,16 @@
+// Logic gates, as a module: other files use them as Gates.xor(a, b) after "import Gates;".
+module Gates;
+
+type Bit = Float;   // 0 or 1
+
+func and(a: Bit, b: Bit) -> (y: Bit) { y = a && b; }
+func or(a: Bit, b: Bit) -> (y: Bit) { y = a || b; }
+func not(a: Bit) -> (y: Bit) { y = !a; }
+func xor(a: Bit, b: Bit) -> (y: Bit) { y = or(and(a, not(b)), and(not(a), b)); }
+
+// Not needed by the others: open this file on its own and this net runs, to try the gates.
+net Table(a: Bit = 1, b: Bit = 0) -> (and: Bit, or: Bit, xor: Bit) {
+    and = and(a, b);
+    or = or(a, b);
+    xor = xor(a, b);
+}
