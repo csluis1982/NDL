@@ -1,0 +1,64 @@
+// Lambdas: abstract functions, written  name = \x. body;  (or λx. body).
+//
+// A wire carries numbers, never functions, so lambdas exist only while the program
+// is compiled: each call is replaced by the lambda's body, with the arguments put in.
+// The net that runs (and its Java or C code) has no lambdas left in it.
+//
+// Run:  java -jar build/ndl.jar run examples/lambdas.ndl --steps 5
+
+module Lambdas;
+
+type Num = Float;
+const N = 5;
+
+// ---- plain lambdas ----
+square  = \x. x * x;
+add     = \a b. a + b;
+inc     = add(1);                    // give fewer arguments and you get a lambda back
+clamp   = \lo hi x. min(hi, max(lo, x));
+unit    = clamp(0, 1);               // a lambda that keeps a number between 0 and 1
+
+// ---- lambdas that take and give lambdas ----
+twice   = \f x. f(f(x));
+compose = \f g x. f(g(x));
+flip    = \f a b. f(b, a);
+
+// ---- a lambda may call itself when its stopping test is known while compiling ----
+fact    = \n. n <= 1 ? 1 : n * fact(n - 1);
+
+// ---- the same ideas over arrays ----
+map     = \f a. [f(a[i]) for i in 0..N];
+zipWith = \f a b. [f(a[i], b[i]) for i in 0..N];
+foldFrom = \f acc a i. i >= N ? acc : foldFrom(f, f(acc, a[i]), a, i + 1);
+fold    = \f z a. foldFrom(f, z, a, 0);
+inner   = \a b. fold(add, 0, zipWith(\x y. x * y, a, b));
+
+// ---- Church numerals: numbers made of nothing but lambdas ----
+zero    = \f x. x;
+succ    = \n f x. f(n(f, x));
+plus    = \m n f x. m(f, n(f, x));
+times   = \m n f. m(n(f));
+toNum   = \n. n(inc, 0);
+
+// ---- a lambda can hold state through a let that reads itself ----
+follow  = \k old new. old + k * (new - old);    // move a part k of the way
+
+net Lambdas(x: Num = 3, v: Num[N] = 0) -> (sq: Num, quad: Num, both: Num, u: Num, back: Num, fact5: Num,
+                                          total: Num, biggest: Num, d: Num, church: Num,
+                                          slow: Num, ys: Num[N]) {
+    let xs = [i + 1 for i in 0..N];                  // 1 2 3 4 5
+    let cube = \y. y * square(y);                    // a lambda only this net knows
+    let s = follow(0.5)(s, x);                       // goes 1.5, 2.25, 2.625 ... towards x
+    sq = square(x);                                  // 9
+    quad = twice(square, x);                         // (3²)² = 81
+    both = compose(inc, cube)(x);                    // 3³ + 1 = 28
+    u = unit(x / 10);                                // 0.3
+    back = flip(\a b. a - b, 1, x);                  // x - 1 = 2
+    fact5 = fact(5);                                 // 120
+    total = fold(add, 0, xs);                        // 15
+    biggest = fold(\a b. max(a, b), 0, map(square, xs));   // 25
+    d = inner(xs, xs);                               // 1 + 4 + 9 + 16 + 25 = 55
+    church = toNum(times(succ(succ(zero)), plus(succ(zero), succ(succ(zero)))));  // 2 * 3 = 6
+    slow = s;
+    ys = map(\y. y * x + v[0], xs);                  // 3 6 9 12 15
+}

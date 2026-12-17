@@ -24,6 +24,11 @@ final class Ast {
     /** base[index] */
     record Index(Token at, Expr base, Expr index) implements Expr {}
 
+    /** \x y. body, a lambda (an abstract function); Lambdas expands it away before the net is built. */
+    record Fn(Token at, List<Token> params, Expr body) implements Expr {}
+    /** fn(args) where fn is not a plain name, as in (\x. x + 1)(2) or twice(sq)(3) */
+    record Apply(Token at, Expr fn, List<Expr> args) implements Expr {}
+
     /** params is null when the body is a plain expression instead of "(a,b) => ...". */
     record Lambda(List<Token> params, Expr body) {}
     /** inputs is null in the old syntax. */
@@ -69,6 +74,8 @@ final class Ast {
 
     final List<NodeDecl> nodes = new ArrayList<>();
     final List<Func> funcs = new ArrayList<>();
+    /** square = \x. x * x;  at the top of a file. Each value is an Fn. */
+    final List<Let> lambdas = new ArrayList<>();
     final List<Link> links = new ArrayList<>();
     final List<Token> mentioned = new ArrayList<>();
     final List<Expr> returns = new ArrayList<>();

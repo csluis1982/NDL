@@ -61,6 +61,10 @@ See `examples/`. The smallest program:
 - **type** gives `Float` another name. `Float` is the only basic type.
 - **node** is a kind of part. Each use makes a new copy, so one node can be used many times.
 - **func** looks like a node with one output. Formulas call it by position, as in `f(1, 2)`, and it may call itself.
+- **lambda** is an abstract function: `square = \x. x * x;` at the top of a file, or `let f = \y. y + p;` in a net
+  (`λx.` works too). Lambdas take and give lambdas (`twice = \f x. f(f(x));` then `twice(square, 3)`), and too few
+  arguments give a lambda back (`add(1)`). They are expanded when the program is compiled, so wires still carry
+  numbers only, and a lambda may call itself only while its stopping test is known then. See `examples/lambdas.ndl`.
 - **net** joins the parts. A file may have several; the last one is the one that runs.
 - **Nested nets:** use a net like a node: `let s = Sort4(a: 1, b: 2, c: 3, d: 4);` then `s.o1`.
   Each use is a separate copy with its own memory. A net cannot contain itself.

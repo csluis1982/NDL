@@ -7,7 +7,7 @@ import java.util.Set;
 /** Splits text into tokens. It never fails; unknown text becomes a BAD token. */
 public final class Lexer {
     private static final Set<String> TWO = Set.of("..", "=>", "->", "<=", ">=", "==", "!=", "&&", "||");
-    private static final String ONE = "{}[]():;,.=+-*/%^<>!?";
+    private static final String ONE = "{}[]():;,.=+-*/%^<>!?\\";
 
     private final String src;
     private int pos, line = 1, lineStart;
@@ -33,6 +33,8 @@ public final class Lexer {
                 int e = src.indexOf("*/", pos + 2);
                 if (e < 0) add(Token.Kind.BAD, src.length());
                 else add(Token.Kind.COMMENT, e + 2);
+            } else if (c == 'λ') {
+                add(Token.Kind.SYMBOL, pos + 1);       // the same as a backslash: λx. x * x
             } else if (Character.isLetter(c) || c == '_') {
                 int e = pos;
                 while (Character.isLetterOrDigit(at(e)) || at(e) == '_') e++;

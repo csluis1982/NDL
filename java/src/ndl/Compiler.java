@@ -36,6 +36,7 @@ public final class Compiler {
             ast = Parser.parse(src, ds);
             if (ast.modern && ds.stream().noneMatch(Diag::isError)) Modules.link(ast, ds, file);
             if (ast.modern && ds.stream().noneMatch(Diag::isError)) NetOps.expand(ast, ds);
+            if (ast.modern && ds.stream().noneMatch(Diag::isError)) Lambdas.expand(ast, ds);
             if (ast.modern && ds.stream().noneMatch(Diag::isError)) ArrayExpander.expand(ast, ds);
             if (ds.stream().noneMatch(Diag::isError)) n = ast.modern ? NetBuilder.build(ast, ds) : Linker.link(ast, ds);
         } catch (StackOverflowError e) {
