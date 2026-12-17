@@ -2,6 +2,8 @@ package ndl;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /** Run with ./build.sh test */
@@ -275,6 +277,110 @@ public final class Tests {
         return m;
     }
 
+    /** Checks src as if it were the file main.ndl in dir. */
+    private static Compiler.Result inDir(Path dir, String src) { return Compiler.check(src, dir.resolve("main.ndl")); }
+
+    private static void modulesFails(Path dir, String src, String part) {
+        Compiler.Result r = inDir(dir, src);
+        is("error '" + part + "' in " + r.diags(), !r.ok() && r.diags().stream().anyMatch(d -> d.isError() && d.message().contains(part)), true);
+    }
+
+    private static void modules() throws Exception {
+        // The example project: every sum of two numbers 0..15 is right.
+        Path ex = Path.of("examples/modules/main.ndl");
+        Compiler.Result r = Compiler.check(Files.readString(ex), ex);
+        is("modules example has no warnings", r.diags().toString(), "[]");
+        Network add = r.network();
+        int wrong = 0;
+        for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++)
+            if (outs(add, Map.of("x", "" + x, "y", "" + y), 1).get("same") != 1.0) wrong++;
+        is("4-bit adder from modules", wrong, 0);
+        same(add, 2);
+        sameC(add, 2);
+        for (String f : new String[]{"Gates", "Adder"}) {
+            Path p = Path.of("examples/modules/" + f + ".ndl");
+            is(f + " runs on its own", Compiler.check(Files.readString(p), p).ok(), true);
+        }
+
+        Path dir = Files.createTempDirectory("ndl-modules");
+        Files.writeString(dir.resolve("Units.ndl"), "module Units; type Num = Float; const TWO = 2; func square(x: Num) -> (y: Num) { y = x * x; }");
+        Files.writeString(dir.resolve("shapes.ndl"), "module Shapes; import Units as U; type Num = Float; const SIDES = 4; "
+                + "node Box(s: Num) -> (area: Num, edge: Num) { area = U.square(s); edge = SIDES * s; } "
+                + "net Disc(r: Num = 1) -> (area: Num, edge: Num) { let k = PI; area = k * U.square(r); edge = U.TWO * PI * r; } "
+                + "net Twice(r: Num = 1) -> (area: Num) { let d = Disc(r: r); area = 2 * d.area; } "
+                + "net Sum(v: U.Num[SIDES] = 1) -> (total: Num) { total = sum(v); }");
+        String H = "type Num = Float; ";
+        Network m = inDir(dir, "import Shapes; import Units; " + H + "net M(r: Num = 2) -> (disc: Num, box: Num, twice: Num, sides: Num, sq: Num, total: Num) { "
+                + "let b = Shapes.Box(s: r); disc = Shapes.Disc(r: r).area; box = b.area + b.edge; twice = Shapes.Twice(r: r); "
+                + "sides = Shapes.SIDES; sq = Units.square(3); total = Shapes.Sum(v: [1, 2, 3, r]); }").network();
+        is("names from modules", outs(m, Map.of(), 1).toString(),
+                "{disc=" + 4 * Math.PI + ", box=12.0, twice=" + 8 * Math.PI + ", sides=4.0, sq=9.0, total=8.0}");
+        sameC(m, 1);
+        is("Java names for module funcs", Compiler.toJava(m).contains("f_Units$square("), true);
+        is("import as", out(inDir(dir, "import Shapes as S; " + H + "net M() -> (o: Num) { o = S.Disc(r: 1).edge; }").network(), Map.of(), 1, 1), 2 * Math.PI);
+        is("a module's types", inDir(dir, "import Shapes; net M(x: Shapes.Num = 3) -> (o: Shapes.Num) { o = x; }").ok(), true);
+        is("same names in two files", out(inDir(dir, "import Shapes as S; " + H + "net Disc(r: Num = 1) -> (area: Num) { area = 3 * r * r; } "
+                + "net M() -> (o: Num) { o = Disc(r: 1).area - S.Disc(r: 1).area; }").network(), Map.of(), 1, 1), 3 - Math.PI);
+        is("compare across files", inDir(dir, "import Shapes as S; " + H + "net Disc(r: Num = 1) -> (area: Num) { area = PI * r * r; } "
+                + "net C = compare(S.Disc, Disc);").ok(), true);
+        is("a local hides nothing", out(inDir(dir, "import Shapes as S; " + H + "net M(r: Num = 1) -> (o: Num) { let Box = r; o = Box + 1; }").network(), Map.of(), 1, 1), 2.0);
+        is("a module alone, without a net", inDir(dir, Files.readString(dir.resolve("Units.ndl"))).ok(), true);
+        is("a module alone runs its last net", outs(inDir(dir, Files.readString(dir.resolve("shapes.ndl"))).network(), Map.of(), 1).toString(), "{total=4.0}");
+        Files.writeString(dir.resolve("Both.ndl"), "module Both; import Units; import Shapes; type Num = Float; net D(x: Num = 2) -> (o: Num) { o = Units.square(x) + Shapes.SIDES; }");
+        is("one module reached twice", out(inDir(dir, "import Both; import Units as U; " + H + "net M() -> (o: Num) { o = Both.D(x: 3) + U.square(2); }").network(), Map.of(), 1, 1), 17.0);
+
+        Files.writeString(dir.resolve("Wrong.ndl"), "module Other; type Num = Float;");
+        Files.writeString(dir.resolve("Plain.ndl"), "type Num = Float; net X() -> (o: Num) { o = 1; }");
+        Files.writeString(dir.resolve("Ca.ndl"), "module Ca; import Cb;");
+        Files.writeString(dir.resolve("Cb.ndl"), "module Cb; import Ca;");
+        Files.writeString(dir.resolve("Bad.ndl"), "module Bad; type Num = Float; net B() -> (o: Num) { o = nope; }");
+        Files.writeString(dir.resolve("Old.ndl"), "module Old; Node A { in: x; out: y = x; }");
+        String net = H + "net M() -> (o: Num) { o = 1; }";
+        modulesFails(dir, "import Nope; " + net, "cannot find module 'Nope'");
+        modulesFails(dir, "import Wrong; " + net, "Wrong.ndl is module 'Other', not 'Wrong'");
+        modulesFails(dir, "import Plain; " + net, "Plain.ndl is not a module");
+        modulesFails(dir, "import Ca; " + net, "modules cannot import each other in a circle");
+        modulesFails(dir, "import Bad; " + net, "in Bad.ndl line 1: unknown name 'nope'");
+        modulesFails(dir, "import Old; " + net, "in Old.ndl line 1: a file cannot mix the old and new syntax");
+        modulesFails(dir, "import Shapes; " + H + "net M() -> (o: Num) { o = Shapes.Nope(r: 1); }", "module 'Shapes' has no node, net, func or const called 'Nope'");
+        modulesFails(dir, "import Shapes; net M(x: Shapes.Int) -> (o: Shapes.Num) { o = x; }", "module 'Shapes' has no type called 'Int'");
+        modulesFails(dir, "import Shapes as S; " + H + "net M() -> (o: Num) { o = Disc(r: 1).area; }", "'Disc' is in module Shapes: write S.Disc");
+        modulesFails(dir, H + "import Shapes; net M() -> (o: Num) { o = 1; }", "imports go at the top of the file");
+        modulesFails(dir, H + "module Late; net M() -> (o: Num) { o = 1; }", "must be the first line of the file");
+        modulesFails(dir, "import Shapes; import Shapes; " + net, "module 'Shapes' is imported twice");
+        modulesFails(dir, "import Shapes as S; import Units as S; " + net, "'S' already names a module");
+        modulesFails(dir, "import Shapes; " + H + "net M() -> (o: Num) { let Shapes = 2; o = Shapes; }", "'Shapes' is the name of an imported module");
+        modulesFails(dir, "import Shapes; " + H, "the program has no net of its own");
+        modulesFails(dir, "import Shapes; " + H + "net M() -> (o: Num) { o = Shapes.Sum(v: [1, 2]); }", "is an array[4] but gets an array[2]");
+        is("a module's mistake points at the import", inDir(dir, "import Bad; " + net).diags().get(0).col(), 8);
+        is("a module's warnings stay out", inDir(dir, "import Shapes; " + net).diags().toString(), "[]");
+    }
+
+    private static void lambdacTerminal() {
+        is("items", LambdacTerminal.Session.split("a = 1; \"x;y\"; -- c; d\nb # e;\n;c").toString(), "[a = 1, \"x;y\", b, c]");
+        is("definition", LambdacTerminal.Session.definition("sq x = x * x"), "sq");
+        is("plain definition", LambdacTerminal.Session.definition("pi = 3.14"), "pi");
+        is("not a definition", "" + LambdacTerminal.Session.definition("x == 3"), "null");
+        is("let is not a definition", "" + LambdacTerminal.Session.definition("let b = 5 in b"), "null");
+        is("an expression", "" + LambdacTerminal.Session.definition("sq 4"), "null");
+        var prog = LambdacTerminal.Session.program(new java.util.LinkedHashMap<>(Map.of("sq", "sq x =\n x * x")), java.util.List.of("sq 4"));
+        is("program", prog.source(), "sq x =\n x * x;\nsq 4;\n");
+        is("error in a definition", LambdacTerminal.Session.explain(prog, 2, "oops"), "error in the definition of sq: oops");
+        is("error in the input", LambdacTerminal.Session.explain(prog, 3, "oops"), "error: oops");
+
+        LambdacTerminal.Session s = new LambdacTerminal.Session();
+        if (s.lambdac == null) { System.out.println("skip: lambdac is not installed"); return; }
+        List<String> out = new ArrayList<>();
+        for (String l : new String[]{"sq x = x * x", "sq 12", "fact n = if n < 2 then 1 else n * fact (n - 1); fact 5", "bad = 1 +", "sq y", ":defs"})
+            s.command(l, out::add, p -> { });
+        is("lambdac session", String.join("|", out), "  sq defined|144|120|  fact defined|"
+                + "  error in the definition of bad: expected an expression but found ';'|  error: unbound variable 'y'|  sq  fact");
+        out.clear();
+        s.command(":target nasm", x -> { }, p -> { });
+        s.command("sq 7", out::add, p -> { });
+        is("lambdac as assembly", out.toString(), "[49]");
+    }
+
     private static void netOps() throws Exception {
         String nets = Files.readString(Path.of("examples/nets.ndl"));
         is("nets.ndl has no warnings", Compiler.check(nets).diags().toString(), "[]");
@@ -430,6 +536,8 @@ public final class Tests {
         nested();
         arrays();
         netOps();
+        modules();
+        lambdacTerminal();
         System.out.println(count - bad + " of " + count + " checks passed");
         System.exit(bad == 0 ? 0 : 1);
     }

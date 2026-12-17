@@ -38,7 +38,8 @@ public final class Editor extends JFrame {
     private final JTextPane cCode = new JTextPane();
     private final JLabel cNote = new JLabel(" ");
     private final JTabbedPane right = new JTabbedPane();
-    private final SkiTerminal ski = new SkiTerminal(() -> Compiler.check(contents()));
+    private final SkiTerminal ski = new SkiTerminal(() -> Compiler.check(contents(), this.file));
+    private final LambdacTerminal lambdac = new LambdacTerminal();
     private Path file;
     private String saved = "";
     private boolean loading;
@@ -81,9 +82,11 @@ public final class Editor extends JFrame {
         right.addTab("Simulator", simulator);
         right.addTab("C code", cPanel);
         right.addTab("SKI terminal", ski);
+        right.addTab("lambdac terminal", lambdac);
         right.addChangeListener(e -> {
             if (right.getSelectedIndex() == 1) refresh();
             if (right.getSelectedIndex() == 2) SwingUtilities.invokeLater(ski::focus);
+            if (right.getSelectedIndex() == 3) SwingUtilities.invokeLater(lambdac::focus);
         });
         JSplitPane main = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftSplit, right);
         main.setResizeWeight(0.5);
@@ -162,6 +165,7 @@ public final class Editor extends JFrame {
         item(s, "Reset", "shift F5", () -> simulator.reset.doClick());
         s.addSeparator();
         item(s, "SKI Terminal", "ctrl T", () -> right.setSelectedIndex(right.getSelectedIndex() == 2 ? 0 : 2));
+        item(s, "lambdac Terminal", "ctrl L", () -> right.setSelectedIndex(right.getSelectedIndex() == 3 ? 0 : 3));
         setJMenuBar(bar);
     }
 
@@ -184,6 +188,7 @@ public final class Editor extends JFrame {
         text.setFont(f.deriveFont((float) Math.max(8, Math.min(48, f.getSize() + by))));
         cCode.setFont(text.getFont());
         ski.zoom(text.getFont());
+        lambdac.zoom(text.getFont());
         revalidate();
         repaint();
     }
@@ -319,6 +324,9 @@ public final class Editor extends JFrame {
                     boolean colon = i + 1 < toks.size() && toks.get(i + 1).isSym(":");
                     if (t.is("type") || t.is("let") || t.is("const") || t.is("for") || t.is("in") || t.is("Float") || t.isWord("node") || t.isWord("func") || t.isWord("net") || t.isWord("def") || t.isTerminal()
                             || colon && (t.isWord("in") || t.isWord("out"))) yield style(new Color(0x7e22ce), true);
+                    boolean header = (t.is("module") || t.is("import")) && (i == 0 || toks.get(i - 1).isSym(";") || toks.get(i - 1).kind() == Token.Kind.COMMENT)
+                            || t.is("as") && i >= 2 && toks.get(i - 2).is("import");
+                    if (header) yield style(new Color(0x7e22ce), true);
                     boolean netOp = i >= 3 && toks.get(i - 1).isSym("=") && toks.get(i - 3).is("net")
                             && (t.is("compare") || t.is("merge") || t.is("split"));
                     yield netOp || Builtins.has(t.text()) || ArrayExpander.REDUCERS.contains(t.text()) ? style(new Color(0x0284c7), false) : null;
@@ -328,7 +336,7 @@ public final class Editor extends JFrame {
             };
             if (a != null) doc.setCharacterAttributes(t.start(), t.end() - t.start(), a, true);
         }
-        Compiler.Result r = Compiler.check(src);
+        Compiler.Result r = Compiler.check(src, file);
         if (right.getSelectedIndex() == 1) showC(r);
         problems.clear();
         Highlighter h = text.getHighlighter();

@@ -1,0 +1,19 @@
+// Adders made of gates. It imports the Gates module under a short name, G.
+module Adder;
+import Gates as G;
+
+type Bit = G.Bit;   // a module's types can be used too
+
+// Adds two bits: sum is the last bit of a + b, carry the bit that moves on.
+net Half(a: Bit = 1, b: Bit = 1) -> (sum: Bit, carry: Bit) {
+    sum = G.xor(a, b);
+    carry = G.and(a, b);
+}
+
+// Adds two bits and the carry from the column before.
+net Full(a: Bit = 1, b: Bit = 1, cin: Bit = 1) -> (sum: Bit, carry: Bit) {
+    let h1 = Half(a: a, b: b);
+    let h2 = Half(a: h1.sum, b: cin);
+    sum = h2.sum;
+    carry = G.or(h1.carry, h2.carry);
+}
