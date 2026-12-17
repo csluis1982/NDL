@@ -77,6 +77,14 @@ See `examples/`. The smallest program:
 - **Maths:** `+ - * / % ^`, comparisons, `&& || !`, `test ? a : b`, `PI`, and
   sin cos tan asin acos atan tanh exp log sqrt abs floor ceil round sign min max pow.
 
+### Comparing, merging and splitting nets
+
+    net Check = compare(A, B);    // same = 1 while A and B give equal outputs; diff_o = A.o - B.o
+    net Both  = merge(A, B);      // A and B in one net; inputs with the same name are shared
+    net Half  = split(Both, A_o); // only the named outputs, and only what they need
+
+The results are ordinary nets. See `examples/nets.ndl` and section 8 of the manual.
+
 ### Arrays
 
 See `examples/xor.ndl`, a neural network that learns XOR while it runs.

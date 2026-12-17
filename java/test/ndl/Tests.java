@@ -265,6 +265,57 @@ public final class Tests {
         } catch (SimulationException e) { is("arrays not allowed in simulator inputs", e.getMessage().contains("cannot be used here"), true); }
     }
 
+    /** Every output of n after some steps, by label. */
+    private static Map<String, Double> outs(Network n, Map<String, String> in, int steps) {
+        Simulation s = new Simulation(n, 0.01);
+        in.forEach(s::setInput);
+        for (int i = 0; i < steps; i++) s.step();
+        Map<String, Double> m = new java.util.LinkedHashMap<>();
+        for (var o : n.terminals) m.put(o.label(), s.value(o.slot()));
+        return m;
+    }
+
+    private static void netOps() throws Exception {
+        String nets = Files.readString(Path.of("examples/nets.ndl"));
+        is("nets.ndl has no warnings", Compiler.check(nets).diags().toString(), "[]");
+        Network xor = net(nets);
+        is("compare agrees on bits", outs(xor, Map.of("a", "1", "b", "1"), 1).toString(), "{same=1.0, diff_out=0.0}");
+        is("compare finds a difference", outs(xor, Map.of("a", "2", "b", "0"), 1).toString(), "{same=0.0, diff_out=1.0}");
+        same(xor, 3);
+        sameC(xor, 3);
+
+        String two = "type Num = Float; net A(p: Num = 2, q: Num = 3) -> (o: Num, k: Num) { o = p + q; k = p; } "
+                + "net B(p: Num = 2, r: Num = 5) -> (o: Num) { let s = s + p; o = s; } ";
+        Network m = net(two + "net M = merge(A, B);");
+        is("merge shares inputs", m.externals().stream().map(Network.External::name).toList(), java.util.List.of("p", "q", "r"));
+        is("merge keeps every output", outs(m, Map.of("p", "4"), 3).toString(), "{A_o=7.0, k=4.0, B_o=12.0}");
+        is("merge a net with itself", outs(net(two + "net M = merge(B, B);"), Map.of(), 2).toString(), "{x_o=4.0, y_o=4.0}");
+        Network back = net(two + "net M = merge(A, B); net S = split(M, A_o, k);");
+        is("split a merge gives a half back", outs(back, Map.of("p", "4"), 3).toString(), "{A_o=7.0, k=4.0}");
+        is("split drops unneeded inputs", back.externals().stream().map(Network.External::name).toList(), java.util.List.of("p", "q"));
+        String wide = "type Num = Float; net W(p: Num = 1, q: Num = 2) -> (a: Num, b: Num) { let u = p * 2; let w = q * 3; a = u; b = w; } ";
+        is("split keeps only what is needed", net(wide + "net S = split(W, b);").nodes.size(), 2);
+        Network cmp = net(two + "net C(p: Num = 2, r: Num = 5) -> (o: Num) { o = p * 2; } net X = compare(B, C);");
+        is("compare over time", outs(cmp, Map.of(), 1).get("same") + " " + outs(cmp, Map.of(), 2).get("same"), "0.0 1.0");  // 2 vs 4, then 4 vs 4
+        String vec = "type Num = Float; net V(x: Num[3] = 1) -> (v: Num[3]) { v = x * 2; } net U(x: Num[3] = 1) -> (v: Num[3]) { v = x + x; } ";
+        is("compare arrays", outs(net(vec + "net X = compare(V, U);"), Map.of("x[1]", "5"), 1).toString(),
+                "{same=1.0, diff_v[0]=0.0, diff_v[1]=0.0, diff_v[2]=0.0}");
+        is("compare warns about unshared outputs", Compiler.check(two + "net X = compare(A, B);").diags().toString(),
+                "[1:167: warning: not compared, because the other net has no output of that name: A.k]");
+
+        fails(two + "net X = compare(A);", "compare takes two nets");
+        fails(two + "net X = merge(A, Nope);", "there is no net called 'Nope'");
+        fails(two + "net X = merge(A, Y); net Y = merge(A, B);", "'Y' must be defined above this line");
+        fails(two + "net X = split(A, zz);", "'A' has no output called 'zz'");
+        fails(two + "net X = split(A, o, o);", "output 'o' is named twice");
+        fails(two + "net X = split(A);", "split takes a net and the outputs to keep");
+        fails(two + "net X = join(A, B);", "expected compare, merge or split but found 'join'");
+        fails(two + "net C(z: Num) -> (w: Num) { w = z; } net X = compare(A, C);", "have no output with the same name");
+        fails(vec + "net W(x: Num[2] = 1) -> (v: Num[2]) { v = x; } net X = merge(V, W);", "input 'x' is Num[3] in 'V' but Num[2] in 'W'");
+        fails(vec + "net W(y: Num = 1) -> (v: Num[2]) { v = [y, y]; } net X = compare(V, W);", "output 'v' is Num[3] in 'V' but Num[2] in 'W'");
+        fails(Files.readString(Path.of("examples/sort8.ndl")) + " net X = merge(Merge, Sort8);", "takes a net as an input");
+    }
+
     /** The C program must print the same table as the simulator; maths functions may differ in the last bit. */
     private static void sameC(Network n, int steps) throws Exception {
         if (!cc) return;
@@ -378,6 +429,7 @@ public final class Tests {
         newSyntax();
         nested();
         arrays();
+        netOps();
         System.out.println(count - bad + " of " + count + " checks passed");
         System.exit(bad == 0 ? 0 : 1);
     }

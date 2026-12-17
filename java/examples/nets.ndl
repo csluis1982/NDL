@@ -1,0 +1,32 @@
+// Comparing, merging and splitting nets.
+//
+//   net C = compare(A, B);    runs A and B side by side on the same inputs. same is 1 while
+//                             every output they share is equal; diff_o shows A's o minus B's o.
+//   net M = merge(A, B);      A and B in one net. Inputs with the same name are shared;
+//                             outputs both have become A_o and B_o.
+//   net S = split(N, o, p);   N with only the outputs o and p, and only what they need.
+//
+// The last net in the file runs. Move any of the lines at the bottom to the end to run it.
+type Num = Float;
+
+// Two ways to write XOR. They agree on 0 and 1, but not on every number.
+net XorLogic(a: Num = 0, b: Num = 1) -> (out: Num) { out = (a || b) && !(a && b); }
+net XorSum(a: Num = 0, b: Num = 1) -> (out: Num) { out = (a + b) % 2; }
+
+// Two ways to count steps: by remembering, and from the clock.
+net Counter() -> (n: Num) { let c = c + 1; n = c; }
+net Clock(t: Num, dt: Num) -> (n: Num) { n = round(t / dt) + 1; }
+
+// A net with several outputs, to split.
+net Shapes(r: Num = 2) -> (area: Num, circle: Num, side: Num) {
+    let square = r * r;
+    area = square;
+    circle = PI * square;
+    side = 4 * r;
+}
+
+net Counts = merge(Counter, Clock);          // outputs Counter_n and Clock_n
+net JustCounter = split(Counts, Counter_n);  // only Counter is left inside
+net Disc = split(Shapes, circle);            // r and square, but not side
+net CheckCount = compare(Counter, Clock);    // same stays 1
+net CheckXor = compare(XorLogic, XorSum);    // try a=2, b=0: same turns 0

@@ -55,6 +55,11 @@ final class Parser {
         return next();
     }
 
+    /** net X = compare( */
+    private boolean netOp() {
+        return cur().is("net") && peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("=");
+    }
+
     /** net A Sort4( */
     private boolean labelledNet() {
         return cur().is("net") && peek(1).kind() == Token.Kind.IDENT && peek(2).kind() == Token.Kind.IDENT && peek(3).isSym("(");
@@ -66,7 +71,7 @@ final class Parser {
         if (t.is("node") || t.is("func") || t.is("net")) {
             if (peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("(")) return true;
         }
-        if (labelledNet()) return true;
+        if (labelledNet() || netOp()) return true;
         if (t.isWord("node")) return peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("{");
         if (t.isWord("func")) return peek(1).isSym("{");
         if (t.isWord("net")) return peek(1).isSym("{") || peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("{");
@@ -83,6 +88,7 @@ final class Parser {
                 else if (signature && cur().is("node")) { mode(true); newNode(); }
                 else if (signature && cur().is("func")) { mode(true); newFunc(); }
                 else if ((signature || labelledNet()) && cur().is("net")) { mode(true); newNet(); }
+                else if (netOp()) { mode(true); netOperation(); }
                 else if (cur().isWord("node")) { mode(false); node(); }
                 else if (cur().isWord("func")) { mode(false); func(); }
                 else if (cur().isWord("net")) { mode(false); net(); }
@@ -229,6 +235,27 @@ final class Parser {
             expect(";");
         }
         ast.nets.add(d);
+    }
+
+    /** net Check = compare(A, B);   net Both = merge(A, B);   net Half = split(Both, out1, out2); */
+    private void netOperation() {
+        Token kw = next();
+        Token name = ident("a net name");
+        expect("=");
+        Token op = ident("compare, merge or split");
+        if (!op.is("compare") && !op.is("merge") && !op.is("split")) {
+            diags.add(Diag.error(op, "expected compare, merge or split but found '" + op.text() + "'"));
+            throw new Fail();
+        }
+        expect("(");
+        List<Token> args = new ArrayList<>();
+        if (!cur().isSym(")")) do args.add(ident(args.isEmpty() || !op.is("split") ? "a net name" : "an output name")); while (accept(","));
+        expect(")");
+        expect(";");
+        Ast.NetDecl d = new Ast.NetDecl(kw, null, name);
+        ast.net = kw;
+        ast.nets.add(d);
+        ast.netOps.put(d, new Ast.NetOp(kw, name, op, args));
     }
 
     // ---- old syntax ----

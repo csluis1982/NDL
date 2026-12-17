@@ -319,7 +319,9 @@ public final class Editor extends JFrame {
                     boolean colon = i + 1 < toks.size() && toks.get(i + 1).isSym(":");
                     if (t.is("type") || t.is("let") || t.is("const") || t.is("for") || t.is("in") || t.is("Float") || t.isWord("node") || t.isWord("func") || t.isWord("net") || t.isWord("def") || t.isTerminal()
                             || colon && (t.isWord("in") || t.isWord("out"))) yield style(new Color(0x7e22ce), true);
-                    yield Builtins.has(t.text()) || ArrayExpander.REDUCERS.contains(t.text()) ? style(new Color(0x0284c7), false) : null;
+                    boolean netOp = i >= 3 && toks.get(i - 1).isSym("=") && toks.get(i - 3).is("net")
+                            && (t.is("compare") || t.is("merge") || t.is("split"));
+                    yield netOp || Builtins.has(t.text()) || ArrayExpander.REDUCERS.contains(t.text()) ? style(new Color(0x0284c7), false) : null;
                 }
                 case SYMBOL -> t.isSym("=>") || t.isSym("->") ? style(new Color(0x15803d), true) : null;
                 default -> null;

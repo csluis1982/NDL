@@ -318,6 +318,58 @@ In the graph a nested net is drawn as one box. A net cannot contain itself.
 - **Short names:** `net A Sort4(...)` can be called by either `A` or `Sort4`.
 - **A whole net as an input:** `net Merge(a: net A, b: net A)`. See `examples/sort8.ndl`.
 
+### Comparing, merging and splitting nets
+
+Three one-line declarations make a new net out of nets you already have. Write them at the
+top level, below the nets they use:
+
+```ndl
+net Check = compare(A, B);      // do A and B do the same thing?
+net Both  = merge(A, B);        // A and B in one net
+net Half  = split(Both, out1);  // only some outputs of a net
+```
+
+Each result is an ordinary net: it runs, nests and compiles like one you wrote yourself. If it
+is the last net in the file, it is the one that runs.
+
+**compare(A, B)** runs A and B side by side, on the same inputs, at every step. Its outputs:
+
+- `same` is 1 while every output that A and B both have is equal, and 0 as soon as one differs;
+- `diff_o`, for each shared output `o`, is A's `o` minus B's `o`, so you can see by how much.
+
+Inputs with the same name are shared: one value goes to both. This is how you check that a new
+version of a net still does what the old one did, even if it is built quite differently:
+
+```ndl
+type Num = Float;
+
+net XorLogic(a: Num = 0, b: Num = 1) -> (out: Num) { out = (a || b) && !(a && b); }
+net XorSum(a: Num = 0, b: Num = 1) -> (out: Num) { out = (a + b) % 2; }
+
+net CheckXor = compare(XorLogic, XorSum);
+```
+
+With `a = 1, b = 1` the two agree (`same` is 1). With `a = 2, b = 0` they don't (`same` is 0,
+`diff_out` is 1): both are right for 0 and 1, but not for other numbers. In the simulator,
+try the input `a` as the formula `round(t) % 3` to watch `same` change as time goes on.
+
+**merge(A, B)** puts A and B in one net. Inputs with the same name are shared, as in `compare`.
+Every output of both is kept; an output name that both have becomes `A_o` and `B_o` (or `x_o`
+and `y_o` when you merge a net with itself).
+
+**split(N, o1, o2, ...)** keeps only the outputs you name, and only what they need: lets and
+inputs that no kept output uses are left out. Splitting a merged net by A's outputs gives A back.
+
+| You get | When |
+|---|---|
+| `compare takes two nets, as in compare(A, B)` | one name, or three |
+| `'Y' must be defined above this line ...` | the net comes later in the file; move it up |
+| `... have no output with the same name, so there is nothing to compare` | compare matches outputs by name |
+| `input 'x' is Num[3] in 'A' but Num[2] in 'B' ...` | a shared input must be the same size in both |
+| warning: `not compared, because the other net has no output of that name` | an output only one net has |
+
+`examples/nets.ndl` has all three, with a counter that is compared to the clock.
+
 ## 9. Arrays: many numbers at once
 
 When you have many numbers of the same kind, such as the readings of ten sensors, or the
@@ -530,6 +582,7 @@ All of these are in the `examples` folder.
   `ski.awk` prints its answer as text.
 - **`ski.ndl`**: an SKI machine: it compiles a lambda program and then runs it.
 - **`ski_term.sh`**: a terminal where you type lambda terms and watch `ski.ndl` run them.
+- **`nets.ndl`**: `compare`, `merge` and `split` on small nets (section 8).
 
 ### The neural network, explained
 
@@ -854,6 +907,10 @@ net Name(t: Num, dt: Num, p: Num = 1, v: Num[N]) -> (o: Num, arr: Num[N]) {
     arr = v * 2;
 }
                                           the last net in the file runs
+
+net Check = compare(A, B);                same, and diff_o for each output o both have
+net Both  = merge(A, B);                  both in one net; shared inputs; A_o and B_o
+net Half  = split(Both, A_o);             only those outputs, and what they need
 
 maths    + - * / % ^   == != < <= > >=   && || !   test ? a : b   PI
          sin cos tan asin acos atan tanh exp log sqrt abs floor ceil round sign min max pow
