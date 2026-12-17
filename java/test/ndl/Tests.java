@@ -342,7 +342,7 @@ public final class Tests {
         modulesFails(dir, "import Ca; " + net, "modules cannot import each other in a circle");
         modulesFails(dir, "import Bad; " + net, "in Bad.ndl line 1: unknown name 'nope'");
         modulesFails(dir, "import Old; " + net, "in Old.ndl line 1: a file cannot mix the old and new syntax");
-        modulesFails(dir, "import Shapes; " + H + "net M() -> (o: Num) { o = Shapes.Nope(r: 1); }", "module 'Shapes' has no node, net, func or const called 'Nope'");
+        modulesFails(dir, "import Shapes; " + H + "net M() -> (o: Num) { o = Shapes.Nope(r: 1); }", "module 'Shapes' has no node, net, func, const or lambda called 'Nope'");
         modulesFails(dir, "import Shapes; net M(x: Shapes.Int) -> (o: Shapes.Num) { o = x; }", "module 'Shapes' has no type called 'Int'");
         modulesFails(dir, "import Shapes as S; " + H + "net M() -> (o: Num) { o = Disc(r: 1).area; }", "'Disc' is in module Shapes: write S.Disc");
         modulesFails(dir, H + "import Shapes; net M() -> (o: Num) { o = 1; }", "imports go at the top of the file");
@@ -365,7 +365,12 @@ public final class Tests {
         is("an expression", "" + LambdacTerminal.Session.definition("sq 4"), "null");
         var prog = LambdacTerminal.Session.program(new java.util.LinkedHashMap<>(Map.of("sq", "sq x =\n x * x")), java.util.List.of("sq 4"));
         is("program", prog.source(), "sq x =\n x * x;\nsq 4;\n");
-        is("error in a definition", LambdacTerminal.Session.explain(prog, 2, "oops"), "error in the definition of sq: oops");
+        is("error in a definition", LambdacTerminal.Session.explain(prog, 2, "oops"), "error in the definition of sq (its line 2): oops");
+        is("item lines", LambdacTerminal.Session.itemsOf("a; b;\n-- note\nc =\n  d;\n\n \"e\"").toString(),
+                "[Item[text=a, line=1], Item[text=b, line=1], Item[text=c =\n  d, line=3], Item[text=\"e\", line=6]]");
+        is("unfinished", LambdacTerminal.Session.complete("f x =") + " " + LambdacTerminal.Session.complete("let a = 1 in (a")
+                + " " + LambdacTerminal.Session.complete("if a then b") + " " + LambdacTerminal.Session.complete("g = \\x.")
+                + " " + LambdacTerminal.Session.complete("x = 1; \"(\" -- (") + " " + LambdacTerminal.Session.complete(":c ("), "false false false false true true");
         is("error in the input", LambdacTerminal.Session.explain(prog, 3, "oops"), "error: oops");
 
         LambdacTerminal.Session s = new LambdacTerminal.Session();
@@ -376,9 +381,75 @@ public final class Tests {
         is("lambdac session", String.join("|", out), "  sq defined|144|120|  fact defined|"
                 + "  error in the definition of bad: expected an expression but found ';'|  error: unbound variable 'y'|  sq  fact");
         out.clear();
+        s.command("h x =\n  x +\n  zz;\nh 1", out::add, p -> { });
+        s.command("a = 1; h2 x = x;\nh2 a;\nh2 q", out::add, p -> { });
+        s.command("f x =\n  let a = x * 2 in\n  if a > 3\n  then a\n  else 0;\nf 5;\nf 1", out::add, p -> { });
+        is("lambdac input on several lines", String.join("|", out), "  error in the definition of h (line 3): unbound variable 'zz'|"
+                + "  error (line 3): unbound variable 'q'|10|0|  f defined");
+        out.clear();
         s.command(":target nasm", x -> { }, p -> { });
         s.command("sq 7", out::add, p -> { });
         is("lambdac as assembly", out.toString(), "[49]");
+    }
+
+    private static void lambdas() throws Exception {
+        String src = Files.readString(Path.of("examples/lambdas.ndl"));
+        is("lambdas.ndl has no warnings", Compiler.check(src).diags().toString(), "[]");
+        Network ex = net(src);
+        is("lambdas example", outs(ex, Map.of(), 1).toString(), "{sq=9.0, quad=81.0, both=28.0, u=0.3, back=2.0, fact5=120.0, total=15.0, "
+                + "biggest=25.0, d=55.0, church=6.0, slow=1.5, ys[0]=3.0, ys[1]=6.0, ys[2]=9.0, ys[3]=12.0, ys[4]=15.0}");
+        same(ex, 3);
+        sameC(ex, 3);
+
+        String sq = "square = \\x. x * x; ";
+        is("lambda call", out(net(NEW + sq + "net N(p: Num = 4) -> (o: Num) { o = square(p); }"), Map.of(), 1, 1), 16.0);
+        is("λ is a backslash", out(net(NEW + "sq = λx. x * x; net N(p: Num = 4) -> (o: Num) { o = sq(p + 1); }"), Map.of(), 1, 1), 25.0);
+        is("partly applied", out(net(NEW + "add = \\a b. a + b; inc = add(1); net N(p: Num = 4) -> (o: Num) { o = inc(p) * add(2)(3); }"), Map.of(), 1, 1), 25.0);
+        is("a lambda that gives a lambda", out(net(NEW + "adder = \\n. \\x. x + n; net N(p: Num = 4) -> (o: Num) { o = adder(2)(p); }"), Map.of(), 1, 1), 6.0);
+        is("called on the spot", out(net(NEW + "net N(p: Num = 4) -> (o: Num) { o = (\\a b. a - b)(10, p); }"), Map.of(), 1, 1), 6.0);
+        is("a parameter hides an input", out(net(NEW + "net N(p: Num = 4) -> (o: Num) { let f = \\p. p * 2; o = f(5) + p; }"), Map.of(), 1, 1), 14.0);
+        is("a let lambda sees lets", out(net(NEW + "net N(p: Num = 4) -> (o: Num) { let f = \\x. x + k; let k = p * 10; o = f(1); }"), Map.of(), 1, 1), 41.0);
+        is("lambda and state", out(net(NEW + "step = \\s. s + 2; net N(p: Num = 4) -> (o: Num) { let c = step(c); o = c; }"), Map.of(), 3, 1), 6.0);
+        is("lambda in a node and a func", out(net(NEW + sq + "func f(a: Num) -> (r: Num) { r = square(a) + 1; } "
+                + "node Q(a: Num) -> (b: Num) { b = f(square(a)); } net N(p: Num = 2) -> (o: Num) { o = Q(a: p).b; }"), Map.of(), 1, 1), 17.0);
+        is("const from a lambda", out(net(NEW + sq + "const K = square(3); net N(p: Num = 2) -> (o: Num) { o = K; }"), Map.of(), 1, 1), 9.0);
+        is("recursion stops at a const", out(net(NEW + "const M = 4; pw = \\n x. n == 0 ? 1 : x * pw(n - 1, x); "
+                + "net N(p: Num = 3) -> (o: Num) { o = pw(M, p); }"), Map.of(), 1, 1), 81.0);
+        is("over arrays", out(net(NEW + "map = \\f a. [f(a[i]) for i in 0..3]; net N(p: Num = 2) -> (o: Num) { o = sum(map(\\y. y * p, [1, 2, 3])); }"), Map.of(), 1, 1), 12.0);
+        Network sp = net(NEW + "net A(x: Num = 3) -> (p: Num, q: Num) { let f = \\z. z * 2; let u = x + 1; p = u; q = f(f(x)); } net B = split(A, q);");
+        is("split keeps the lambda a result needs", outs(sp, Map.of(), 1).toString(), "{q=12.0}");
+
+        fails(NEW + sq + "net N(p: Num) -> (o: Num) { o = square; }", "'o' is the lambda 'square', not a number: it still needs its argument x");
+        fails(NEW + sq + "net N(p: Num) -> (o: Num) { o = sin(square); }", "'sin' takes numbers, but this is the lambda 'square'");
+        fails(NEW + "add = \\a b. a + b; net N(p: Num) -> (o: Num) { o = add(1, 2, 3); }", "the lambda 'add' takes 2 arguments but is given 3");
+        fails(NEW + "ap = \\f. f(3); net N(p: Num) -> (o: Num) { o = ap(p); }", "'f' was given a number, not a lambda");
+        fails(NEW + "fact = \\n. n <= 1 ? 1 : n * fact(n - 1); net N(p: Num) -> (o: Num) { o = fact(p); }", "calls itself too deeply");
+        fails(NEW + "net N(p: Num) -> (o: Num) { o = (p ? \\z. z : \\z. -z)(1); }", "to choose between lambdas, the test must be known");
+        fails(NEW + "k = 3; net N(p: Num) -> (o: Num) { o = p; }", "'k' is a number, not a lambda; write  const k");
+        fails(NEW + "a = b; b = a; net N(p: Num) -> (o: Num) { o = p; }", "'a' is defined in terms of itself");
+        fails(NEW + sq + "square = \\y. y; net N(p: Num) -> (o: Num) { o = p; }", "lambda 'square' is defined twice");
+        fails(NEW + "Add = \\y. y; net N(p: Num) -> (o: Num) { o = p; }", "'Add' is already the name of a node, func, net or const");
+        fails(NEW + "sum = \\y. y; net N(p: Num) -> (o: Num) { o = p; }", "'sum' is a built-in function");
+        fails(NEW + "f = \\x x. x; net N(p: Num) -> (o: Num) { o = p; }", "'x' is a parameter twice");
+        fails(NEW + "f = \\x x; net N(p: Num) -> (o: Num) { o = p; }", "expected '.' after the parameters of a lambda");
+        fails(NEW + "net N(p: Num) -> (o: Num) { let g: Num = \\z. z; o = g(p); }", "'g' is a lambda, so it cannot have a type");
+        fails(NEW + "twice = \\f x. f(f(x)); net N(p: Num) -> (o: Num) { o = twice(twice(twice(twice(twice(twice(\\y. y + y))))))(p); }", "too much code");
+        fails("node A { out: y = (\\x. x)(1); } NET { A -> END }", "lambdas need the new syntax");
+        List<Diag> ds = new ArrayList<>();
+        is("no lambdas in a simulator input", Parser.parseExpr("\\x. x", ds) == null && ds.get(0).message().contains("lambdas cannot be used here"), true);
+
+        Path dir = Files.createTempDirectory("ndllam");
+        Files.writeString(dir.resolve("Fun.ndl"), "module Fun; type Num = Float; twice = \\f x. f(f(x)); const K = 10; scale = \\x. x * K; "
+                + "net Show(x: Num = 2) -> (y: Num) { let h = \\z. z + 1; y = twice(h, x); }");
+        Compiler.Result r = inDir(dir, "import Fun as F; type Num = F.Num; sq = \\x. x * x; "
+                + "net M(x: Num = 3) -> (a: Num, b: Num, c: Num) { a = F.twice(sq, x); b = F.compose(F.scale, sq)(x); c = F.Show(x: x).y; }");
+        is("module lambda unknown", r.diags().toString().contains("module 'Fun' has no node, net, func, const or lambda called 'compose'"), true);
+        r = inDir(dir, "import Fun as F; type Num = F.Num; sq = \\x. x * x; "
+                + "net M(x: Num = 3) -> (a: Num, b: Num, c: Num) { a = F.twice(sq, x); b = F.twice(F.scale, sq(x)); c = F.Show(x: x).y; }");
+        is("lambdas from a module", r.ok() ? outs(r.network(), Map.of(), 1).toString() : r.diags().toString(), "{a=81.0, b=900.0, c=5.0}");
+        modulesFails(dir, "import Fun; type Num = Fun.Num; net M(x: Num = 1) -> (y: Num) { y = twice(\\z. z, x); }", "'twice' is in module Fun: write Fun.twice");
+        try (var files = Files.list(dir)) { for (Path f : files.toList()) Files.delete(f); }
+        Files.delete(dir);
     }
 
     private static void netOps() throws Exception {
@@ -538,6 +609,7 @@ public final class Tests {
         netOps();
         modules();
         lambdacTerminal();
+        lambdas();
         System.out.println(count - bad + " of " + count + " checks passed");
         System.exit(bad == 0 ? 0 : 1);
     }

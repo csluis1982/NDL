@@ -331,7 +331,7 @@ public final class Editor extends JFrame {
                             && (t.is("compare") || t.is("merge") || t.is("split"));
                     yield netOp || Builtins.has(t.text()) || ArrayExpander.REDUCERS.contains(t.text()) ? style(new Color(0x0284c7), false) : null;
                 }
-                case SYMBOL -> t.isSym("=>") || t.isSym("->") ? style(new Color(0x15803d), true) : null;
+                case SYMBOL -> t.isSym("=>") || t.isSym("->") || t.isSym("\\") || t.isSym("λ") ? style(new Color(0x15803d), true) : null;
                 default -> null;
             };
             if (a != null) doc.setCharacterAttributes(t.start(), t.end() - t.start(), a, true);

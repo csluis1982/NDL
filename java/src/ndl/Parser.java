@@ -87,8 +87,14 @@ final class Parser {
         return cur().is("net") && peek(1).kind() == Token.Kind.IDENT && peek(2).kind() == Token.Kind.IDENT && peek(3).isSym("(");
     }
 
+    private static boolean isLambda(Token t) { return t.isSym("\\") || t.isSym("λ"); }
+
+    /** square = \x. x * x;  or  inc = add(1);  (no other line of the new syntax starts "name =") */
+    private boolean lambdaLine() { return cur().kind() == Token.Kind.IDENT && peek(1).isSym("=") && !cur().isWord("net"); }
+
     private boolean startsBlock() {
         Token t = cur();
+        if (lambdaLine()) return true;
         if (t.is("type") || t.is("const")) return peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("=");
         if (t.is("node") || t.is("func") || t.is("net")) {
             if (peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("(")) return true;
@@ -112,6 +118,7 @@ final class Parser {
                 if (!header) started = true;
                 if (moduleLine()) { mode(true); moduleName(); }
                 else if (importLine()) { mode(true); importModule(); }
+                else if (lambdaLine()) { mode(true); lambdaDef(); }
                 else if (cur().is("type")) { mode(true); alias(); }
                 else if (cur().is("const") && peek(1).kind() == Token.Kind.IDENT && peek(2).isSym("=")) { mode(true); constant(); }
                 else if (signature && cur().is("node")) { mode(true); newNode(); }
@@ -121,7 +128,7 @@ final class Parser {
                 else if (cur().isWord("node")) { mode(false); node(); }
                 else if (cur().isWord("func")) { mode(false); func(); }
                 else if (cur().isWord("net")) { mode(false); net(); }
-                else throw fail("expected type, node, func or net but found " + shown());
+                else throw fail("expected type, const, node, func, net or a lambda (name = \\x. ...) but found " + shown());
             } catch (Fail f) {
                 next();
                 while (cur().kind() != Token.Kind.EOF && !startsBlock()) next();
@@ -168,6 +175,14 @@ final class Parser {
         Token name = ident("a type name");
         expect("=");
         ast.aliases.add(new Ast.Alias(name, qualified("a type")));
+        expect(";");
+    }
+
+    /** square = \x. x * x; */
+    private void lambdaDef() {
+        Token name = next();
+        next();
+        ast.lambdas.add(new Ast.Let(name, expr()));
         expect(";");
     }
 
@@ -460,8 +475,16 @@ final class Parser {
             return new Ast.Unary(at, at.text(), unary());
         }
         Ast.Expr base = primary();
-        while (cur().isSym(".") || cur().isSym("[")) {
+        while (cur().isSym(".") || cur().isSym("[") || cur().isSym("(")) {
             if (accept(".")) { Token port = ident("an output name"); base = new Ast.Member(port, base, port); continue; }
+            if (cur().isSym("(")) {
+                Token at = next();
+                List<Ast.Expr> args = new ArrayList<>();
+                if (!cur().isSym(")")) do args.add(expr()); while (accept(","));
+                expect(")");
+                base = new Ast.Apply(at, base, args);
+                continue;
+            }
             Token at = arrays();
             Ast.Expr i = expr();
             expect("]");
@@ -477,6 +500,7 @@ final class Parser {
         if (t.kind() == Token.Kind.NUMBER) { next(); return new Ast.Num(t, Double.parseDouble(t.text())); }
         if (accept("(")) { Ast.Expr e = expr(); expect(")"); return e; }
         if (t.isSym("[")) return array();
+        if (isLambda(t)) return fn();
         if (t.kind() != Token.Kind.IDENT) throw fail("expected a value but found " + shown());
         t = qualified("a value");
         if (!accept("(")) return new Ast.Var(t, t.text());
@@ -494,6 +518,21 @@ final class Parser {
         } while (accept(","));
         expect(")");
         return new Ast.Call(t, t.text(), args);
+    }
+
+    /** \x. body,  \x y. body  or  λx. body: the body goes as far to the right as it can. */
+    private Ast.Expr fn() {
+        if (expressionOnly) throw fail("lambdas cannot be used here");
+        if (!ast.modern) throw fail("lambdas need the new syntax");
+        Token at = next();
+        List<Token> ps = new ArrayList<>();
+        do {
+            Token x = ident("a parameter name");
+            if (ps.stream().anyMatch(q -> q.text().equals(x.text()))) diags.add(Diag.error(x, "'" + x.text() + "' is a parameter twice"));
+            ps.add(x);
+        } while (cur().kind() == Token.Kind.IDENT);
+        if (!accept(".")) throw fail("expected '.' after the parameters of a lambda, as in \\x. x * x, but found " + shown());
+        return new Ast.Fn(at, ps, expr());
     }
 
     /** Arrays belong to the new syntax. Returns the '[' or 'for' token, already read. */

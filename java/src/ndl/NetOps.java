@@ -214,7 +214,7 @@ final class NetOps {
     /** Every name e reads. */
     private static void names(Ast.Expr e, Set<String> out) {
         if (e instanceof Ast.Var v) out.add(v.name());
-        else if (e instanceof Ast.Call c) c.args().forEach(a -> names(a, out));
+        else if (e instanceof Ast.Call c) { out.add(c.name()); c.args().forEach(a -> names(a, out)); }
         else if (e instanceof Ast.Unary u) names(u.arg(), out);
         else if (e instanceof Ast.Binary b) { names(b.left(), out); names(b.right(), out); }
         else if (e instanceof Ast.Cond c) { names(c.test(), out); names(c.yes(), out); names(c.no(), out); }
@@ -223,6 +223,8 @@ final class NetOps {
         else if (e instanceof Ast.ArrayLit a) a.items().forEach(i -> names(i, out));
         else if (e instanceof Ast.Comp c) { names(c.body(), out); names(c.lo(), out); names(c.hi(), out); }
         else if (e instanceof Ast.Index i) { names(i.base(), out); names(i.index(), out); }
+        else if (e instanceof Ast.Fn f) names(f.body(), out);
+        else if (e instanceof Ast.Apply a) { names(a.fn(), out); a.args().forEach(x -> names(x, out)); }
     }
 
     // ---- small helpers ----

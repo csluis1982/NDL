@@ -28,6 +28,10 @@ import javax.swing.*;
  * together with all the definitions, run, and what it prints is shown. Several items can go on
  * one line, separated by ';'.
  *
+ * Input can take several lines. Enter runs it when it is finished; while it is not (a bracket is
+ * open, a line ends in =, +, \x. or then, a let has no in yet) Enter starts a new line instead.
+ * Shift+Enter always starts a new line, Ctrl+Enter always runs, and so does Enter on an empty line.
+ *
  * lambdac is looked for in $LAMBDAC, then ~/lambda/lambdac/lambdac, then on the PATH.
  */
 final class LambdacTerminal extends JPanel {
@@ -36,7 +40,8 @@ final class LambdacTerminal extends JPanel {
     private static final Pattern ERROR = Pattern.compile("<stdin>: line (\\d+): (.*)");
 
     private final JTextArea screen = new JTextArea();
-    private final JTextField input = new JTextField();
+    private final JTextArea input = new JTextArea(1, 20);
+    private final JScrollPane inputScroll = new JScrollPane(input);
     private final JButton stop = new JButton("Stop");
     private final JLabel prompt = new JLabel(" λ> ");
     private final List<String> history = new ArrayList<>();
@@ -59,24 +64,48 @@ final class LambdacTerminal extends JPanel {
         prompt.setFont(screen.getFont());
         JPanel bottom = new JPanel(new BorderLayout());
         bottom.add(prompt, BorderLayout.WEST);
-        bottom.add(input, BorderLayout.CENTER);
+        input.setLineWrap(false);
+        input.setTabSize(4);
+        input.setMargin(new Insets(3, 4, 3, 4));
+        inputScroll.setBorder(BorderFactory.createLineBorder(new Color(0x94a3b8)));
+        input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { fit(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { fit(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { }
+        });
+        bottom.add(inputScroll, BorderLayout.CENTER);
         bottom.add(stop, BorderLayout.EAST);
         stop.setEnabled(false);
         stop.addActionListener(e -> halt());
         add(new JScrollPane(screen), BorderLayout.CENTER);
         add(bottom, BorderLayout.SOUTH);
 
-        input.addActionListener(e -> enter());
-        input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), "older");
-        input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), "newer");
-        input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "stop");
-        input.getActionMap().put("older", action(() -> recall(1)));
-        input.getActionMap().put("newer", action(() -> recall(-1)));
+        // Up and Down move between the lines of the input, and past its first or last line
+        // they bring back earlier inputs.
+        Action up = input.getActionMap().get(javax.swing.text.DefaultEditorKit.upAction);
+        Action down = input.getActionMap().get(javax.swing.text.DefaultEditorKit.downAction);
+        InputMap keys = input.getInputMap();
+        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "enter");
+        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.SHIFT_DOWN_MASK), "newline");
+        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.CTRL_DOWN_MASK), "run");
+        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), "older");
+        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), "newer");
+        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "stop");
+        input.getActionMap().put("enter", action(this::enterKey));
+        input.getActionMap().put("newline", action(this::newLine));
+        input.getActionMap().put("run", action(this::enter));
+        input.getActionMap().put("older", action(() -> {
+            if (line(input.getCaretPosition()) == 0) recall(1); else up.actionPerformed(null);
+        }));
+        input.getActionMap().put("newer", action(() -> {
+            if (line(input.getCaretPosition()) == input.getLineCount() - 1) recall(-1); else down.actionPerformed(null);
+        }));
         input.getActionMap().put("stop", action(this::halt));
         say("lambdac terminal: definitions are kept, expressions are compiled with lambdac and run.");
         say(session.lambdac == null ? "  lambdac was not found: set it with  :lambdac /path/to/lambdac"
                 : "  using " + session.lambdac);
-        say("Type :help for help.  Try:  sq x = x * x   then   sq 12\n");
+        say("Type :help for help.  Try:  sq x = x * x   then   sq 12");
+        say("An unfinished line goes on to the next one; Shift+Enter starts a new line, Ctrl+Enter runs.\n");
     }
 
     private static Action action(Runnable r) {
@@ -85,12 +114,47 @@ final class LambdacTerminal extends JPanel {
 
     void focus() { input.requestFocusInWindow(); }
 
-    void zoom(Font f) { screen.setFont(f); input.setFont(f); prompt.setFont(f); }
+    void zoom(Font f) { screen.setFont(f); input.setFont(f); prompt.setFont(f); fit(); }
+
+    /** The input box grows with its text, up to 10 lines; after that it scrolls. */
+    private void fit() {
+        int rows = Math.max(1, Math.min(10, input.getLineCount()));
+        if (input.getRows() == rows) return;
+        input.setRows(rows);
+        revalidate();
+    }
+
+    private int line(int offset) {
+        try { return input.getLineOfOffset(offset); } catch (javax.swing.text.BadLocationException e) { return 0; }
+    }
+
+    /** Enter: runs a finished input; otherwise, or on an empty last line, decides between the two. */
+    private void enterKey() {
+        String text = input.getText();
+        int caret = input.getCaretPosition();
+        boolean atEnd = text.substring(caret).isBlank();
+        boolean emptyLine = text.contains("\n") && atEnd && text.substring(text.lastIndexOf('\n', Math.max(0, caret - 1)) + 1).isBlank();
+        if (emptyLine || atEnd && Session.complete(text)) enter();
+        else newLine();
+    }
+
+    /** A new line, indented like the one before, or by two spaces after a line that is not finished. */
+    private void newLine() {
+        String text = input.getText();
+        int caret = input.getCaretPosition();
+        int start = text.lastIndexOf('\n', Math.max(0, caret - 1)) + 1;
+        if (caret == 0) start = 0;
+        String cur = text.substring(start, caret);
+        String indent = cur.substring(0, cur.length() - cur.stripLeading().length());
+        if (indent.isEmpty() && !cur.isBlank()) indent = "  ";
+        input.replaceSelection("\n" + indent);
+    }
 
     private void recall(int by) {
         if (history.isEmpty()) return;
         back = Math.max(0, Math.min(history.size(), back + by));
         input.setText(back == 0 ? "" : history.get(history.size() - back));
+        input.setCaretPosition(back == 0 ? 0 : input.getText().length());
     }
 
     private void say(String s) {
@@ -110,7 +174,7 @@ final class LambdacTerminal extends JPanel {
         String line = input.getText().strip();
         input.setText("");
         back = 0;
-        say("λ> " + line);
+        say("λ> " + line.replace("\n", "\n.. "));
         if (line.isEmpty()) return;
         if (history.isEmpty() || !history.get(history.size() - 1).equals(line)) history.add(line);
         if (line.equals(":clear")) { screen.setText(""); return; }
@@ -217,15 +281,18 @@ final class LambdacTerminal extends JPanel {
         /** Definitions are kept once lambdac accepts them; expressions are run with all of them. */
         void items(String text, Consumer<String> out, Consumer<Process> started) throws IOException, InterruptedException {
             Map<String, String> next = new LinkedHashMap<>(defs);
-            List<String> exprs = new ArrayList<>(), added = new ArrayList<>();
-            for (String item : split(text)) {
-                String name = definition(item);
+            List<Item> exprs = new ArrayList<>();
+            List<String> added = new ArrayList<>();
+            Map<String, Integer> typed = new LinkedHashMap<>();
+            for (Item item : itemsOf(text)) {
+                String name = definition(item.text());
                 if (name == null) { exprs.add(item); continue; }
-                next.put(name, item);
+                next.put(name, item.text());
+                typed.put(name, item.line());
                 added.add(name);
             }
             if (added.isEmpty() && exprs.isEmpty()) return;
-            Program prog = program(next, exprs);
+            Program prog = program(next, exprs, typed, text.strip().contains("\n"));
             Run r = run(prog, List.of("-r", "--timeout", "" + timeout, "-T", target), out, started);
             if (r.compileError) return;   // nothing is kept: fix it and type it again
             defs.clear();
@@ -240,7 +307,7 @@ final class LambdacTerminal extends JPanel {
                 if (definition(item) != null) throw new Mistake("give an expression, not a definition");
                 exprs.add(item);
             }
-            Program prog = program(defs, exprs);
+            Program prog = program(defs, exprs.stream().map(e -> new Item(e, 0)).toList(), Map.of(), false);
             if (cmd.equals(":ir") || cmd.equals(":ast")) {
                 run(prog, List.of(cmd.equals(":ir") ? "--ir" : "--ast"), out, started);
                 return;
@@ -260,27 +327,38 @@ final class LambdacTerminal extends JPanel {
         }
 
         /** The program sent to lambdac, and which lines of it came from where, to explain its messages. */
-        record Program(String source, List<int[]> lines, List<String> from) {}
+        /** lines: for each part of the source, {first line, last line, the line it starts on in what was
+         *  just typed (0 for a definition from before)}; from: which definition it is, or null. */
+        record Program(String source, List<int[]> lines, List<String> from, boolean longInput) {}
+
+        /** An item and the line of the input it starts on. */
+        record Item(String text, int line) {}
 
         static Program program(Map<String, String> defs, List<String> exprs) {
+            return program(defs, exprs.stream().map(e -> new Item(e, 1)).toList(), Map.of(), false);
+        }
+
+        /** typed: the definitions in what was just typed, and their lines; longInput: it had several lines. */
+        static Program program(Map<String, String> defs, List<Item> exprs, Map<String, Integer> typed, boolean longInput) {
             StringBuilder s = new StringBuilder();
             List<int[]> lines = new ArrayList<>();
             List<String> from = new ArrayList<>();
             int line = 1;
             for (var d : defs.entrySet()) {
                 int n = (int) d.getValue().chars().filter(ch -> ch == '\n').count() + 1;
-                lines.add(new int[]{line, line + n - 1});
+                lines.add(new int[]{line, line + n - 1, typed.getOrDefault(d.getKey(), 0)});
                 from.add("the definition of " + d.getKey());
                 s.append(d.getValue()).append(";\n");
                 line += n;
             }
-            int first = line;
-            for (String e : exprs) {
-                s.append(e).append(";\n");
-                line += (int) e.chars().filter(ch -> ch == '\n').count() + 1;
+            for (Item e : exprs) {
+                int n = (int) e.text().chars().filter(ch -> ch == '\n').count() + 1;
+                lines.add(new int[]{line, line + n - 1, Math.max(1, e.line())});
+                from.add(null);
+                s.append(e.text()).append(";\n");
+                line += n;
             }
-            if (!exprs.isEmpty()) { lines.add(new int[]{first, line - 1}); from.add(null); }
-            return new Program(s.toString(), lines, from);
+            return new Program(s.toString(), lines, from, longInput);
         }
 
         record Run(int exit, boolean compileError) {}
@@ -313,9 +391,67 @@ final class LambdacTerminal extends JPanel {
         static String explain(Program prog, int line, String msg) {
             for (int i = 0; i < prog.lines().size(); i++) {
                 int[] r = prog.lines().get(i);
-                if (line >= r[0] && line <= r[1]) return prog.from().get(i) == null ? "error: " + msg : "error in " + prog.from().get(i) + ": " + msg;
+                if (line < r[0] || line > r[1]) continue;
+                boolean input = prog.from().get(i) == null;
+                String where = r[2] > 0 ? (prog.longInput() ? " (line " + (r[2] + line - r[0]) + ")" : "")   // typed just now
+                        : r[1] == r[0] ? "" : " (its line " + (line - r[0] + 1) + ")";                     // from before
+                return input ? "error" + where + ": " + msg : "error in " + prog.from().get(i) + where + ": " + msg;
             }
             return "error: " + msg;
+        }
+
+        private static final Set<String> GOES_ON = Set.of("=", "==", "!=", "<", ">", "<=", ">=", "+", "-", "++", "*", "/", "%",
+                "\\", "λ", ".", "->", "let", "in", "if", "then", "else");
+
+        /** False while the text is clearly not finished: an open bracket, a last word that needs more
+         *  (=, +, \x., then ...), or a let without its in, or an if without its else. Commands are always finished. */
+        static boolean complete(String text) {
+            if (text.strip().startsWith(":")) return true;
+            int depth = 0, lets = 0, ifs = 0;
+            String last = null;
+            for (int i = 0; i < text.length(); ) {
+                char ch = text.charAt(i);
+                if (ch == '"') {
+                    int j = i + 1;
+                    while (j < text.length() && text.charAt(j) != '"' && text.charAt(j) != '\n') j += text.charAt(j) == '\\' ? 2 : 1;
+                    i = Math.min(j + 1, text.length());
+                    last = "\"";
+                } else if (ch == '#' || ch == '-' && i + 1 < text.length() && text.charAt(i + 1) == '-') {
+                    while (i < text.length() && text.charAt(i) != '\n') i++;
+                } else if (Character.isWhitespace(ch)) {
+                    i++;
+                } else if (Character.isLetter(ch) && ch != 'λ' || ch == '_') {
+                    int j = i;
+                    while (j < text.length() && (Character.isLetterOrDigit(text.charAt(j)) && text.charAt(j) != 'λ' || text.charAt(j) == '_' || text.charAt(j) == '\'')) j++;
+                    last = text.substring(i, j);
+                    if (last.equals("let")) lets++;
+                    if (last.equals("in")) lets--;
+                    if (last.equals("if")) ifs++;
+                    if (last.equals("else")) ifs--;
+                    i = j;
+                } else if (Character.isDigit(ch)) {
+                    int j = i;
+                    while (j < text.length() && (Character.isLetterOrDigit(text.charAt(j)) || text.charAt(j) == '.'
+                            || (text.charAt(j) == '-' || text.charAt(j) == '+') && Character.toLowerCase(text.charAt(j - 1)) == 'e')) j++;
+                    last = "0";
+                    i = j;
+                } else if (ch == '(' || ch == ')' || ch == ';') {
+                    if (ch == '(') depth++;
+                    if (ch == ')') depth--;
+                    if (ch == ';' && depth <= 0) { lets = 0; ifs = 0; depth = 0; }
+                    last = String.valueOf(ch);
+                    i++;
+                } else {
+                    int j = i;
+                    while (j < text.length() && "=!<>+-*/%.\\λ".indexOf(text.charAt(j)) >= 0
+                            && !(text.charAt(j) == '-' && j + 1 < text.length() && text.charAt(j + 1) == '-')) j++;
+                    if (j == i) j++;
+                    last = text.substring(i, j);
+                    i = j;
+                }
+            }
+            if (last == null) return true;
+            return depth <= 0 && lets <= 0 && ifs <= 0 && !GOES_ON.contains(last);
         }
 
         /** The name a definition gives, or null for an expression:  sq x = ...  gives sq. */
@@ -327,31 +463,42 @@ final class LambdacTerminal extends JPanel {
         }
 
         /** The items of a line or file: split at ';', but not inside strings, and without comments. */
-        static List<String> split(String text) {
-            List<String> items = new ArrayList<>();
+        static List<String> split(String text) { return itemsOf(text).stream().map(Item::text).toList(); }
+
+        /** The same, with the line each item starts on. */
+        static List<Item> itemsOf(String text) {
+            List<Item> items = new ArrayList<>();
             StringBuilder cur = new StringBuilder();
+            int line = 1, start = 1;
             for (int i = 0; i < text.length(); i++) {
                 char ch = text.charAt(i);
                 if (ch == '"') {
+                    if (cur.toString().isBlank()) start = line;
                     int j = i + 1;
                     while (j < text.length() && text.charAt(j) != '"' && text.charAt(j) != '\n') j += text.charAt(j) == '\\' ? 2 : 1;
                     j = Math.min(j + 1, text.length());
+                    for (int k = i; k < j; k++) if (text.charAt(k) == '\n') line++;
                     cur.append(text, i, j);
                     i = j - 1;
                 } else if (ch == '#' || ch == '-' && i + 1 < text.length() && text.charAt(i + 1) == '-') {
                     while (i < text.length() && text.charAt(i) != '\n') i++;
+                    if (i < text.length()) line++;
                     cur.append('\n');
                 } else if (ch == ';') {
-                    add(items, cur);
-                } else cur.append(ch);
+                    add(items, cur, start);
+                } else {
+                    if (!Character.isWhitespace(ch) && cur.toString().isBlank()) start = line;
+                    if (ch == '\n') line++;
+                    cur.append(ch);
+                }
             }
-            add(items, cur);
+            add(items, cur, start);
             return items;
         }
 
-        private static void add(List<String> items, StringBuilder cur) {
+        private static void add(List<Item> items, StringBuilder cur, int start) {
             String s = cur.toString().strip();
-            if (!s.isEmpty()) items.add(s);
+            if (!s.isEmpty()) items.add(new Item(s, start));
             cur.setLength(0);
         }
     }
@@ -375,5 +522,8 @@ final class LambdacTerminal extends JPanel {
               :save file.lmb      write the definitions to a file
               :lambdac path       which lambdac to use
               :clear              clear the screen
-              Up/Down: earlier lines.  Esc or Stop: stop a run.  The language: ~/lambda/lambdac/MANUAL.md""";
+              Enter runs what you typed once it is finished; until then it starts a new line.
+              Shift+Enter: a new line.  Ctrl+Enter, or Enter on an empty line: run it anyway.
+              Pasting several lines works too.  Up/Down: earlier inputs.  Esc or Stop: stop a run.
+              The language: ~/lambda/lambdac/MANUAL.md""";
 }

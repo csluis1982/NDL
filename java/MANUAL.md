@@ -24,7 +24,7 @@ You need no programming experience. If you can write `y = 2 * x + 1`, you can wr
 4. [Nodes: the boxes](#4-nodes-the-boxes)
 5. [Nets: joining the boxes](#5-nets-joining-the-boxes)
 6. [Time and loops](#6-time-and-loops)
-7. [Funcs: reusable formulas](#7-funcs-reusable-formulas)
+7. [Funcs: reusable formulas](#7-funcs-reusable-formulas), and lambdas: abstract functions
 8. [Nets inside nets](#8-nets-inside-nets), comparing them, and projects of several files (modules)
 9. [Arrays: many numbers at once](#9-arrays-many-numbers-at-once)
 10. [The simulator window](#10-the-simulator-window)
@@ -55,14 +55,14 @@ java -jar build/ndl.jar examples/xor.ndl
 
 The window has the **text** on the left and the **simulator** on the right. The keys you will use most:
 
-| Key | What it does |
-|---|---|
-| F7 | Check the program for mistakes |
-| F5 | Load the program into the simulator |
-| F6 | Run or pause |
-| F8 | Run one step |
-| Shift+F5 | Go back to the start |
-| F11 | Show the graph in the whole window |
+| Key      | What it does                        |
+| -------- | ----------------------------------- |
+| F7       | Check the program for mistakes      |
+| F5       | Load the program into the simulator |
+| F6       | Run or pause                        |
+| F8       | Run one step                        |
+| Shift+F5 | Go back to the start                |
+| F11      | Show the graph in the whole window  |
 
 Mistakes are underlined while you type. The list of problems below the text is clickable:
 a click jumps to the line.
@@ -111,41 +111,41 @@ Every line inside braces ends with a **semicolon** `;`.
 
 Formulas look like school maths:
 
-| You write | Meaning |
-|---|---|
-| `a + b`, `a - b`, `a * b`, `a / b` | the usual four |
-| `a % b` | remainder: `7 % 3` is `1` |
-| `a ^ b` | power: `2 ^ 10` is `1024` |
-| `-a` | minus |
-| `(a + b) * c` | brackets come first |
+| You write                          | Meaning                   |
+| ---------------------------------- | ------------------------- |
+| `a + b`, `a - b`, `a * b`, `a / b` | the usual four            |
+| `a % b`                            | remainder: `7 % 3` is `1` |
+| `a ^ b`                            | power: `2 ^ 10` is `1024` |
+| `-a`                               | minus                     |
+| `(a + b) * c`                      | brackets come first       |
 
 `^` comes first, then `*` `/` `%`, then `+` `-`. So `1 + 2 * 3 ^ 2` is `19`. Be careful:
 `-2 ^ 2` is `-4`, because the power comes before the minus. Write `(-2) ^ 2` for `4`.
 
 **True and false are numbers.** A comparison gives `1` for true and `0` for false:
 
-| You write | Meaning |
-|---|---|
-| `a == b`, `a != b` | equal, not equal |
-| `a < b`, `a <= b`, `a > b`, `a >= b` | smaller, bigger |
-| `a && b`, `a \|\| b`, `!a` | and, or, not (any number except 0 counts as true) |
-| `test ? yes : no` | if `test` is true then `yes`, otherwise `no` |
+| You write                            | Meaning                                           |
+| ------------------------------------ | ------------------------------------------------- |
+| `a == b`, `a != b`                   | equal, not equal                                  |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | smaller, bigger                                   |
+| `a && b`, `a \|\| b`, `!a`           | and, or, not (any number except 0 counts as true) |
+| `test ? yes : no`                    | if `test` is true then `yes`, otherwise `no`      |
 
 For example, `x > 0 ? x : -x` is the size of `x` without its sign.
 
 **Built-in functions:**
 
-| Function | Meaning |
-|---|---|
-| `sin cos tan` | angles in radians |
-| `asin acos atan` | the reverse of those |
-| `exp log` | e to the power, natural logarithm |
-| `sqrt abs` | square root, size without sign |
-| `tanh` | an S-shaped curve from -1 to 1 |
-| `floor ceil round` | round down, up, to nearest |
-| `sign` | -1, 0 or 1 |
-| `min(a, b) max(a, b) pow(a, b)` | smaller, bigger, `a ^ b` |
-| `PI` | 3.14159... |
+| Function                        | Meaning                           |
+| ------------------------------- | --------------------------------- |
+| `sin cos tan`                   | angles in radians                 |
+| `asin acos atan`                | the reverse of those              |
+| `exp log`                       | e to the power, natural logarithm |
+| `sqrt abs`                      | square root, size without sign    |
+| `tanh`                          | an S-shaped curve from -1 to 1    |
+| `floor ceil round`              | round down, up, to nearest        |
+| `sign`                          | -1, 0 or 1                        |
+| `min(a, b) max(a, b) pow(a, b)` | smaller, bigger, `a ^ b`          |
+| `PI`                            | 3.14159...                        |
 
 Something like `0 / 0` doesn't stop the program. It gives **NaN** ("not a number"),
 and the simulator's status line warns you about it.
@@ -244,7 +244,7 @@ net Bank(t: Float, dt: Float) -> (balance: Float) {
 ### Things that change smoothly: a bouncing ball
 
 Physics says the speed changes by `-g * dt` each step, and the height changes by
-`speed * dt`. This is called *Euler's method*, and NDL is made for it:
+`speed * dt`. This is called _Euler's method_, and NDL is made for it:
 
 ```ndl
 type Num = Float;
@@ -287,6 +287,78 @@ net Demo() -> (diagonal: Num, ways: Num) {
 
 **Node or func?** Use a node when you want a box in the graph, with its own wires,
 several outputs, or memory between steps. Use a func for plain maths that you use in many places.
+
+### Lambdas: abstract functions
+
+A func always takes numbers. A **lambda** is a function you can also hand to other
+functions, or get back from them. It is written with a backslash (or `λ`), its
+parameters, a dot, and the body:
+
+```ndl
+type Num = Float;
+
+square  = \x. x * x;                 // one parameter
+add     = \a b. a + b;               // two parameters
+twice   = \f x. f(f(x));             // f is a function: twice applies it two times
+compose = \f g x. f(g(x));           // f after g
+inc     = add(1);                    // too few arguments: a lambda that still wants b
+
+net Demo(x: Num = 3) -> (a: Num, b: Num, c: Num, d: Num) {
+    let cube = \y. y * square(y);    // a lambda only this net knows
+    a = square(x);                   // 9
+    b = twice(square, x);            // (3²)² = 81
+    c = compose(inc, cube)(x);       // 3³ + 1 = 28
+    d = (\p q. p - q)(10, x);        // a lambda with no name, used on the spot: 7
+}
+```
+
+- Define a lambda at the top of a file (`name = \x. ...;`) or inside a net (`let name = \x. ...;`).
+- Call it like a func: `square(3)`. Arguments that aren't all there give back a lambda
+  (`add(1)`), and a lambda that a call gives back can be called again: `add(1)(2)`.
+- A lambda can take lambdas (`twice(square, x)`) and give lambdas (`\n. \x. x + n`).
+- The body sees the names around it: in a net, its inputs and lets; at the top, consts and funcs.
+
+**How it works.** Wires carry numbers, never functions. So lambdas only exist while
+your program is **compiled**: each call is replaced by the lambda's body, with the
+arguments put in for the parameters. `twice(square, x)` becomes `(x * x) * (x * x)`.
+The net that runs (and its Java or C code) has no lambdas left. Two things follow:
+
+- **A lambda never becomes a value on a wire**, so `o = square;` is a mistake: give it its argument.
+  Nodes and funcs take numbers only, so `sin(square)` is a mistake too.
+- **A lambda may call itself only if it is known when to stop while compiling.** A
+  choice `test ? a : b` whose test uses only numbers, consts and `PI` keeps just the
+  branch it picks:
+
+  ```ndl
+  fact = \n. n <= 1 ? 1 : n * fact(n - 1);
+  const F = fact(5);           // 120: fine, 5 is known
+  // fact(x) with an input x: an error, as it would never stop expanding
+  ```
+
+  For a function of a changing number that calls itself, use a func (section 7).
+
+Lambdas work on arrays too, which gives the usual tools of functional programming:
+
+```ndl
+const N = 5;
+map      = \f a. [f(a[i]) for i in 0..N];
+zipWith  = \f a b. [f(a[i], b[i]) for i in 0..N];
+foldFrom = \f acc a i. i >= N ? acc : foldFrom(f, f(acc, a[i]), a, i + 1);
+fold     = \f z a. foldFrom(f, z, a, 0);
+// fold(add, 0, xs) is the sum; fold(\a b. max(a, b), 0, map(square, xs)) the biggest square
+```
+
+`examples/lambdas.ndl` has all of these, plus numbers made of nothing but lambdas (Church numerals).
+
+| Message                                                    | What it means                                         |
+| ---------------------------------------------------------- | ----------------------------------------------------- |
+| `'o' is the lambda 'square', not a number: ...`            | a call is missing its arguments                       |
+| `'sin' takes numbers, but this is the lambda 'square' ...` | only lambdas take lambdas                             |
+| `the lambda 'add' takes 2 arguments but is given 3`        | one argument too many                                 |
+| `the lambda 'fact' calls itself too deeply ...`            | its stopping test isn't known when compiling          |
+| `to choose between lambdas, the test must be known ...`    | `c ? f : g` with `c` an input: choose numbers instead |
+| `'k' is a number, not a lambda; write  const k = ...;`     | top-level `name = ...` is for lambdas only            |
+| `the lambdas expand into too much code ...`                | calls inside calls copy the body over and over        |
 
 ## 8. Nets inside nets
 
@@ -360,13 +432,13 @@ and `y_o` when you merge a net with itself).
 **split(N, o1, o2, ...)** keeps only the outputs you name, and only what they need: lets and
 inputs that no kept output uses are left out. Splitting a merged net by A's outputs gives A back.
 
-| You get | When |
-|---|---|
-| `compare takes two nets, as in compare(A, B)` | one name, or three |
-| `'Y' must be defined above this line ...` | the net comes later in the file; move it up |
-| `... have no output with the same name, so there is nothing to compare` | compare matches outputs by name |
-| `input 'x' is Num[3] in 'A' but Num[2] in 'B' ...` | a shared input must be the same size in both |
-| warning: `not compared, because the other net has no output of that name` | an output only one net has |
+| You get                                                                   | When                                         |
+| ------------------------------------------------------------------------- | -------------------------------------------- |
+| `compare takes two nets, as in compare(A, B)`                             | one name, or three                           |
+| `'Y' must be defined above this line ...`                                 | the net comes later in the file; move it up  |
+| `... have no output with the same name, so there is nothing to compare`   | compare matches outputs by name              |
+| `input 'x' is Num[3] in 'A' but Num[2] in 'B' ...`                        | a shared input must be the same size in both |
+| warning: `not compared, because the other net has no output of that name` | an output only one net has                   |
 
 `examples/nets.ndl` has all three, with a counter that is compared to the clock.
 
@@ -412,14 +484,14 @@ net Half(a: Num = 1, b: Num = 1) -> (sum: Num, carry: Num) {
 `examples/modules/` is a small project: `Gates.ndl`, `Adder.ndl` (which imports Gates) and
 `main.ndl`, which builds a 4-bit adder from them and compares it with plain `+`.
 
-| You get | When |
-|---|---|
-| `cannot find module 'Gates': there is no Gates.ndl in ...` | the file is missing, or is in another folder |
-| `Plain.ndl is not a module: add the line  module Plain;  at its top` | the file has no `module` line |
-| `'xor' is in module Gates: write Gates.xor` | the dot in front was forgotten |
-| `module 'Gates' has no node, net, func or const called 'nand'` | a typing mistake after the dot |
-| `imports go at the top of the file ...` | move the `import` line up |
-| `modules cannot import each other in a circle: ...` | A imports B and B imports A |
+| You get                                                              | When                                         |
+| -------------------------------------------------------------------- | -------------------------------------------- |
+| `cannot find module 'Gates': there is no Gates.ndl in ...`           | the file is missing, or is in another folder |
+| `Plain.ndl is not a module: add the line  module Plain;  at its top` | the file has no `module` line                |
+| `'xor' is in module Gates: write Gates.xor`                          | the dot in front was forgotten               |
+| `module 'Gates' has no node, net, func, const or lambda called 'nand'` | a typing mistake after the dot               |
+| `imports go at the top of the file ...`                              | move the `import` line up                    |
+| `modules cannot import each other in a circle: ...`                  | A imports B and B imports A                  |
 
 ## 9. Arrays: many numbers at once
 
@@ -473,12 +545,12 @@ Maths works **element by element**. `[1, 2, 3] + [10, 20, 30]` is `[11, 22, 33]`
 
 These turn an array into one number:
 
-| You write | Gives |
-|---|---|
-| `sum(a)`, `prod(a)` | all elements added, or multiplied |
-| `min(a)`, `max(a)` | the smallest, the biggest |
-| `len(a)` | how many elements |
-| `dot(a, b)` | `a[0]*b[0] + a[1]*b[1] + ...` |
+| You write                        | Gives                                        |
+| -------------------------------- | -------------------------------------------- |
+| `sum(a)`, `prod(a)`              | all elements added, or multiplied            |
+| `min(a)`, `max(a)`               | the smallest, the biggest                    |
+| `len(a)`                         | how many elements                            |
+| `dot(a, b)`                      | `a[0]*b[0] + a[1]*b[1] + ...`                |
 | `sum(x[i] * w[i] for i in 0..N)` | short for `sum([x[i] * w[i] for i in 0..N])` |
 
 ### Arrays that remember
@@ -636,6 +708,7 @@ All of these are in the `examples` folder.
 - **`nets.ndl`**: `compare`, `merge` and `split` on small nets (section 8).
 - **`modules/`**: a project of three files that import each other: a 4-bit adder made of gates (section 8).
 - **`bst.ndl`**: a binary search tree kept in arrays; draw it with `bst.awk`.
+- **`lambdas.ndl`**: lambdas: `map`, `fold`, `compose`, functions that make functions, and Church numerals (section 7).
 
 ### The neural network, explained
 
@@ -698,15 +771,15 @@ answer x y = if net x y > 0.5 then 1 else 0;
 `-T all` builds the program twice, as C and as assembly, and runs both. Each part prints
 `1` for true and `0` for false:
 
-| It asks | Answer | What it means |
-|---|---|---|
-| the four outputs | 0.011, 0.987, 0.990, 0.010 | the same numbers NDL printed, so both programs compute the same network |
-| for all x, y in {0,1}: answer(x, y) ⟷ xor(x, y) | 1 | the network is right on **every** input |
-| closest any answer comes to 0.5 | 0.487 | every answer is confident, none is a near miss |
-| still right if each input is off by up to 0.2? | 1 | small noise on the inputs doesn't fool it |
-| how many of the 16 functions of two bits one neuron can compute | 14 | everything except two |
-| can one neuron compute XOR? XNOR? | 0, 0 | XOR **needs** the hidden layer |
-| does the trained network compute XOR? | 1 | and this network has one |
+| It asks                                                         | Answer                     | What it means                                                           |
+| --------------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------- |
+| the four outputs                                                | 0.011, 0.987, 0.990, 0.010 | the same numbers NDL printed, so both programs compute the same network |
+| for all x, y in {0,1}: answer(x, y) ⟷ xor(x, y)                 | 1                          | the network is right on **every** input                                 |
+| closest any answer comes to 0.5                                 | 0.487                      | every answer is confident, none is a near miss                          |
+| still right if each input is off by up to 0.2?                  | 1                          | small noise on the inputs doesn't fool it                               |
+| how many of the 16 functions of two bits one neuron can compute | 14                         | everything except two                                                   |
+| can one neuron compute XOR? XNOR?                               | 0, 0                       | XOR **needs** the hidden layer                                          |
+| does the trained network compute XOR?                           | 1                          | and this network has one                                                |
 
 The "for all" questions are **quantifiers**. `forallBit p` asks whether `p` holds for both 0
 and 1. Nesting two of them covers all four inputs. The last part goes one level higher: it
@@ -726,22 +799,22 @@ variables at all. A network has no strings or trees, so the term is an array of 
 prefix order (each `APP` is followed by the function, then the argument), and variables are
 **de Bruijn** numbers: `V0` is the variable of the nearest `λ`, `V0 + 1` the next one out.
 
-| Lambda term | As an array |
-|---|---|
-| `λx. x` | `[LAM, V0]` |
-| `λx. λy. x` | `[LAM, LAM, V0 + 1]` |
+| Lambda term       | As an array                                |
+| ----------------- | ------------------------------------------ |
+| `λx. x`           | `[LAM, V0]`                                |
+| `λx. λy. x`       | `[LAM, LAM, V0 + 1]`                       |
 | `λf. λx. f (f x)` | `[LAM, LAM, APP, V0 + 1, APP, V0 + 1, V0]` |
 
 The array is a `let` that uses the step before (`let a = start ? ... : next;`), so it changes
 over time, like the weights in `xor.ndl`. Each step finds the **last** `λ`. Its body has no `λ`
 left, so one of four rules fits:
 
-| Body of the last λ | Becomes |
-|---|---|
-| just `V0` | `I` |
-| no `V0` in it | `K` and the body, with every variable one lower |
-| `M V0`, no `V0` in `M` | `M`, with every variable one lower |
-| anything else, `M N` | `S (λ. M) (λ. N)` |
+| Body of the last λ     | Becomes                                         |
+| ---------------------- | ----------------------------------------------- |
+| just `V0`              | `I`                                             |
+| no `V0` in it          | `K` and the body, with every variable one lower |
+| `M V0`, no `V0` in `M` | `M`, with every variable one lower              |
+| anything else, `M N`   | `S (λ. M) (λ. N)`                               |
 
 Each rule is a copy of the array with a shift around the `λ`, written as one big comprehension.
 When no `λ` is left, `done` turns 1. The input `term` picks one of seven examples:
@@ -753,15 +826,15 @@ java -jar build/ndl.jar run examples/lambda.ndl --steps 20 term=3 | awk -f examp
 prints `S (S (K S) K) I`, the Church numeral two. Leave out the `awk` part to watch the array
 being rewritten step by step (codes: 1 = APP, 2 = LAM, 3 = S, 4 = K, 5 = I, 10 = V0, ...).
 
-| term | Lambda | Compiled |
-|---|---|---|
-| 0 | `λx. x` | `I` |
-| 1 | `λx. λy. x` | `K` |
-| 2 | `λx. λy. λz. x z (y z)` | `S` |
-| 3 | `λf. λx. f (f x)` | `S (S (K S) K) I` |
-| 4 | `λx. x x` | `S I I` |
-| 5 | `λf. λg. λx. f (g x)` | `S (K S) K` |
-| 6 | `λf. λx. λy. f y x` | `S (S (K S) (S (K K) S)) (K K)` |
+| term | Lambda                  | Compiled                        |
+| ---- | ----------------------- | ------------------------------- |
+| 0    | `λx. x`                 | `I`                             |
+| 1    | `λx. λy. x`             | `K`                             |
+| 2    | `λx. λy. λz. x z (y z)` | `S`                             |
+| 3    | `λf. λx. f (f x)`       | `S (S (K S) K) I`               |
+| 4    | `λx. x x`               | `S I I`                         |
+| 5    | `λf. λg. λx. f (g x)`   | `S (K S) K`                     |
+| 6    | `λf. λx. λy. f y x`     | `S (S (K S) (S (K K) S)) (K K)` |
 
 To compile your own term, add a row to `examples` (pad it with `0` to 10 codes, or raise `L`)
 and choose it with `term`. If `full` turns 1, the term ran out of room: raise `N`.
@@ -775,11 +848,11 @@ themselves, so you can see what a term does: `two f x` should give `f (f x)`.
 Each step does one thing. While a `λ` is left it compiles, exactly as `lambda.ndl` does
 (`stage` is 1). Then it reduces (`stage` is 2), with three rules:
 
-| Combinator | Rule |
-|---|---|
-| `I` | `I p` → `p` |
-| `K` | `K p q` → `p` |
-| `S` | `S p q r` → `p r (q r)` |
+| Combinator | Rule                    |
+| ---------- | ----------------------- |
+| `I`        | `I p` → `p`             |
+| `K`        | `K p q` → `p`           |
+| `S`        | `S p q r` → `p r (q r)` |
 
 It always reduces the **leftmost outermost** redex first (normal order), so it finds the
 answer whenever there is one. In the array that is easy to find: a combinator's arguments are
@@ -794,16 +867,16 @@ java -jar build/ndl.jar run examples/ski.ndl --steps 50 program=6 | awk -f examp
 prints `f (f (f (f x)))`: two applied to two is four. Add `-v all=1` after `awk` to see
 every step, from the lambda term through the combinators to the answer.
 
-| program | Term | Answer | Steps |
-|---|---|---|---|
-| 0 | `(λx. x) a` | `a` | 2 |
-| 1 | `(λx. λy. x) a b` | `a` | 3 |
-| 2 | `S a b c` | `a c (b c)` | 6 |
-| 3 | `two f x` | `f (f x)` | 14 |
-| 4 | `B f g x` | `f (g x)` | 11 |
-| 5 | `C f x y` | `f y x` | 23 |
-| 6 | `two two f x` | `f (f (f (f x)))` | 41 |
-| 7 | `(λx. x x) (λx. x x)` | none: it never stops | |
+| program | Term                  | Answer               | Steps |
+| ------- | --------------------- | -------------------- | ----- |
+| 0       | `(λx. x) a`           | `a`                  | 2     |
+| 1       | `(λx. λy. x) a b`     | `a`                  | 3     |
+| 2       | `S a b c`             | `a c (b c)`          | 6     |
+| 3       | `two f x`             | `f (f x)`            | 14    |
+| 4       | `B f g x`             | `f (g x)`            | 11    |
+| 5       | `C f x y`             | `f y x`              | 23    |
+| 6       | `two two f x`         | `f (f (f (f x)))`    | 41    |
+| 7       | `(λx. x x) (λx. x x)` | none: it never stops |       |
 
 Program 7 is the famous term that reduces to itself forever. Here it keeps growing until
 the array is full; then the machine stops with `stage` 4 and `full` 1, instead of running past
@@ -833,16 +906,16 @@ ski> two g y
     14  answer   g (g y)
 ```
 
-| You type | It means |
-|---|---|
-| `\x. body` or `λx. body` | a function; `\x y. b` is short for `\x. \y. b` |
-| `f x y` | `f` applied to `x`, then to `y` |
-| `S`, `K`, `I` | the combinators themselves |
-| `a` … `z` | free letters, which stand for themselves |
-| `name = term` | a definition, for later terms (names need two letters or more) |
-| `:quiet` | show only the answers, or every step again |
-| `:steps N` | give up after `N` steps (normally 1000) |
-| `:defs`, `:help`, `:quit` | list definitions, help, leave |
+| You type                  | It means                                                       |
+| ------------------------- | -------------------------------------------------------------- |
+| `\x. body` or `λx. body`  | a function; `\x y. b` is short for `\x. \y. b`                 |
+| `f x y`                   | `f` applied to `x`, then to `y`                                |
+| `S`, `K`, `I`             | the combinators themselves                                     |
+| `a` … `z`                 | free letters, which stand for themselves                       |
+| `name = term`             | a definition, for later terms (names need two letters or more) |
+| `:quiet`                  | show only the answers, or every step again                     |
+| `:steps N`                | give up after `N` steps (normally 1000)                        |
+| `:defs`, `:help`, `:quit` | list definitions, help, leave                                  |
 
 In the steps, a `λ` is named by how deep it is: `λv1` is the outermost one and `v1` its
 variable. Some things to try:
@@ -900,17 +973,17 @@ is open in the editor.
   mistake is not kept, so fix it and type it again.
 - **Esc** or **Stop** ends a program that runs too long; on its own a run stops after 10 s.
 
-| Command | What it does |
-|---|---|
-| `:defs`, `:show sq` | the names defined so far; the text of one, or of all |
-| `:forget sq`, `:reset` | forget one definition, or all of them |
-| `:c sq 3`, `:asm sq 3` | show the C, or the x86-64 assembly, that lambdac makes |
-| `:ir sq 3`, `:ast sq 3` | lambdac's own view of the program |
-| `:target nasm`, `:target c` | run programs as assembly, or as C (the default) |
-| `:timeout 30` | let a run take up to 30 seconds |
-| `:load file.lmb`, `:save file.lmb` | run a lambdac file here and keep its definitions; write the definitions to a file |
-| `:lambdac path` | use another lambdac (it is looked for in `$LAMBDAC`, `~/lambda/lambdac`, then the PATH) |
-| `:clear`, `:help` | empty the screen; list the commands |
+| Command                            | What it does                                                                            |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| `:defs`, `:show sq`                | the names defined so far; the text of one, or of all                                    |
+| `:forget sq`, `:reset`             | forget one definition, or all of them                                                   |
+| `:c sq 3`, `:asm sq 3`             | show the C, or the x86-64 assembly, that lambdac makes                                  |
+| `:ir sq 3`, `:ast sq 3`            | lambdac's own view of the program                                                       |
+| `:target nasm`, `:target c`        | run programs as assembly, or as C (the default)                                         |
+| `:timeout 30`                      | let a run take up to 30 seconds                                                         |
+| `:load file.lmb`, `:save file.lmb` | run a lambdac file here and keep its definitions; write the definitions to a file       |
+| `:lambdac path`                    | use another lambdac (it is looked for in `$LAMBDAC`, `~/lambda/lambdac`, then the PATH) |
+| `:clear`, `:help`                  | empty the screen; list the commands                                                     |
 
 Try `:load ~/lambda/lambdac/examples/church.lmb`, then `toInt (times two three)`.
 
@@ -937,15 +1010,15 @@ Then each pair is compared on many arguments, including whole **families of func
 `fn k` is the function `n ↦ k·n + 1`, for every `k` from 0 to 3. The same command as above
 runs it, and Part 4 adds these lines, all `1`:
 
-| It asks | Program |
-|---|---|
-| `I x = x` and `K x y = x` for all x, y | 0, 1 |
-| `S (op k) (fn j) x` equals the lambda term, for all k, j, x | 2 |
-| `two (fn k) x = fn k (fn k x)` for all k, x | 3 |
-| `B (fn k) (fn j) x = fn k (fn j x)` for all k, j, x | 4 |
-| `C (op k) a b = op k b a` for all k, a, b | 5 |
+| It asks                                                            | Program |
+| ------------------------------------------------------------------ | ------- |
+| `I x = x` and `K x y = x` for all x, y                             | 0, 1    |
+| `S (op k) (fn j) x` equals the lambda term, for all k, j, x        | 2       |
+| `two (fn k) x = fn k (fn k x)` for all k, x                        | 3       |
+| `B (fn k) (fn j) x = fn k (fn j x)` for all k, j, x                | 4       |
+| `C (op k) a b = op k b a` for all k, a, b                          | 5       |
 | `S I I (times k) n = k · n`: `S I I` makes recursion with no names | λx. x x |
-| `two two (fn k) x` applies `fn k` four times | 6 |
+| `two two (fn k) x` applies `fn k` four times                       | 6       |
 
 Program 7 isn't run: it never stops, in lambdac too. If you compile a new term with
 `lambda.ndl`, add its combinators and its lambda term to Part 4 the same way, and check
@@ -955,21 +1028,21 @@ that they agree.
 
 NDL explains every mistake in a sentence and points to where it is. The most common:
 
-| Message | What to do |
-|---|---|
-| `expected ';' but found ...` | a line is missing its `;` at the end |
-| `unknown name 'x'` | a typing mistake, or a name you didn't define |
-| `'Add' is missing input 'y'` | give the input, or give it a default in the node |
-| `name the inputs, as in Add(x: ..., y: ...)` | nodes take named inputs, not values in order |
-| `'r' has 2 outputs; write r.output` | pick one with a dot, such as `r.area` |
-| `output 'out' is never set` | add a line `out = ...;` |
-| `'p' is already used` | two things have the same name |
-| `'x' is not an array` | `[ ]` after a name that is one number |
-| `index 3 is outside 0..2` | counting starts at 0, so 3 elements are 0, 1, 2 |
-| `... is an array[3] but gets an array[2]` | the sizes don't match |
-| `... must be known before the program runs` | use a number or a `const` for sizes and ranges |
-| `cannot work out the size of 'w'` | state it: `let w: Num[3] = ...` |
-| `a file cannot mix the old and new syntax` | see below |
+| Message                                      | What to do                                       |
+| -------------------------------------------- | ------------------------------------------------ |
+| `expected ';' but found ...`                 | a line is missing its `;` at the end             |
+| `unknown name 'x'`                           | a typing mistake, or a name you didn't define    |
+| `'Add' is missing input 'y'`                 | give the input, or give it a default in the node |
+| `name the inputs, as in Add(x: ..., y: ...)` | nodes take named inputs, not values in order     |
+| `'r' has 2 outputs; write r.output`          | pick one with a dot, such as `r.area`            |
+| `output 'out' is never set`                  | add a line `out = ...;`                          |
+| `'p' is already used`                        | two things have the same name                    |
+| `'x' is not an array`                        | `[ ]` after a name that is one number            |
+| `index 3 is outside 0..2`                    | counting starts at 0, so 3 elements are 0, 1, 2  |
+| `... is an array[3] but gets an array[2]`    | the sizes don't match                            |
+| `... must be known before the program runs`  | use a number or a `const` for sizes and ranges   |
+| `cannot work out the size of 'w'`            | state it: `let w: Num[3] = ...`                  |
+| `a file cannot mix the old and new syntax`   | see below                                        |
 
 **Warnings** (underlined in amber) don't stop the program. Typical ones are
 `'x' is never used`, and the "used before this line" warning from section 6.
@@ -992,11 +1065,15 @@ node Name(in1: Num, in2: Num = 5) -> (out1: Num, out2: Num) {
 }
 
 func name(a: Num, b: Num) -> (r: Num) { r = formula; }    called as name(1, 2)
+square = \x. x * x;                       a lambda; \a b. ... for two; λx. works too
+twice  = \f x. f(f(x));                   lambdas take and give lambdas: twice(square, 3)
+inc    = add(1);                          too few arguments: a lambda for the rest
 
 net Name(t: Num, dt: Num, p: Num = 1, v: Num[N]) -> (o: Num, arr: Num[N]) {
     let box = Name(in1: p);               a box; inputs by name
     let x   = box.out1 * 2;               a value; .out picks an output
     let n   = n + 1;                      own name: the value from the step before (0 at first)
+    let f   = \y. y + p;                  a lambda only this net knows
     o   = x;                              set every output once
     arr = v * 2;
 }

@@ -57,6 +57,7 @@ final class Modules {
             for (Ast.Func f : ast.funcs) names.add(f.name().text());
             for (Ast.NetDecl d : ast.nets) { names.add(d.name.text()); if (d.label != null) names.add(d.label.text()); }
             for (Ast.Let c : ast.consts) names.add(c.name().text());
+            for (Ast.Let l : ast.lambdas) names.add(l.name().text());
             for (Ast.Alias a : ast.aliases) types.add(a.name().text());
         }
     }
@@ -109,6 +110,7 @@ final class Modules {
         root.funcs.addAll(0, all.funcs);
         root.nets.addAll(0, all.nets);
         root.consts.addAll(0, all.consts);
+        root.lambdas.addAll(0, all.lambdas);
         root.aliases.addAll(0, all.aliases);
         root.typesUsed.addAll(0, all.typesUsed);
         Map<Ast.NetDecl, Ast.NetOp> ops = new LinkedHashMap<>(all.netOps);
@@ -182,6 +184,7 @@ final class Modules {
         Renamer r = new Renamer(m.name, m.names, m.types, m.names, a.imports);
         r.check(a);
         for (Ast.Let c : a.consts) into.consts.add(new Ast.Let(r.decl(c.name()), r.expr(c.value(), Set.of()), null));
+        for (Ast.Let l : a.lambdas) into.lambdas.add(new Ast.Let(r.decl(l.name()), r.expr(l.value(), Set.of())));
         for (Ast.Alias x : a.aliases) into.aliases.add(new Ast.Alias(r.decl(x.name()), r.type(x.target())));
         for (Token t : a.typesUsed) into.typesUsed.add(r.type(t));
         for (Ast.NodeDecl d : a.nodes) {
@@ -277,7 +280,7 @@ final class Modules {
             if (m == null) return;
             String rest = name.substring(dot + 1);
             if (type ? !m.types.contains(rest) : !m.names.contains(rest))
-                error(at, "module '" + m.name + "' has no " + (type ? "type" : "node, net, func or const") + " called '" + rest + "'");
+                error(at, "module '" + m.name + "' has no " + (type ? "type" : "node, net, func, const or lambda") + " called '" + rest + "'");
         }
 
         Ast.Input input(Ast.Input i) { return new Ast.Input(i.name(), i.initial(), i.hasDefault(), exprs(i.dims(), Set.of())); }
@@ -297,10 +300,16 @@ final class Modules {
                 known(v.at(), v.name(), false);
                 return v;
             }
+            if (e instanceof Ast.Fn f) {
+                Set<String> inner = new HashSet<>(local);
+                f.params().forEach(p -> inner.add(p.text()));
+                return new Ast.Fn(f.at(), f.params(), expr(f.body(), inner));
+            }
+            if (e instanceof Ast.Apply a) return new Ast.Apply(a.at(), in.apply(a.fn()), a.args().stream().map(in).toList());
             if (e instanceof Ast.Call c) {
                 String name = c.name();
-                if (names.contains(name)) name = prefix + "." + name;   // only a func or net can be called, never a local
-                else known(c.at(), name, false);
+                if (names.contains(name)) name = prefix + "." + name;   // a func, net or lambda of the module, even if a local has its name
+                else if (!local.contains(name)) known(c.at(), name, false);   // a local may be a lambda
                 return new Ast.Call(c.at(), name, c.args().stream().map(in).toList());
             }
             if (e instanceof Ast.NodeCall c) {
@@ -329,6 +338,7 @@ final class Modules {
             for (Token t : a.typesUsed) type(t);
             for (Ast.Alias x : a.aliases) type(x.target());
             for (Ast.Let c : a.consts) expr(c.value(), Set.of());
+            for (Ast.Let l : a.lambdas) expr(l.value(), Set.of());
             for (Ast.NodeDecl d : a.nodes) {
                 Set<String> local = new HashSet<>();
                 d.inputs.forEach(i -> local.add(i.name().text()));
