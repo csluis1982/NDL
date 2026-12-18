@@ -196,6 +196,7 @@ final class Modules {
             for (Ast.Output o : d.outputs) {
                 Ast.Output c = new Ast.Output(o.name);
                 c.dims = r.exprs(o.dims, Set.of());
+                c.type = o.type == null ? null : r.type(o.type);
                 if (o.lambda != null) {
                     Set<String> in = new HashSet<>(local);
                     if (o.lambda.params() != null) o.lambda.params().forEach(p -> in.add(p.text()));
@@ -210,7 +211,7 @@ final class Modules {
             if (f.lambda().params() != null) f.lambda().params().forEach(p -> local.add(p.text()));
             if (f.inputs() != null) f.inputs().forEach(i -> local.add(i.name().text()));
             into.funcs.add(new Ast.Func(r.decl(f.name()), new Ast.Lambda(f.lambda().params(), r.expr(f.lambda().body(), local)),
-                    f.inputs() == null ? null : f.inputs().stream().map(r::input).toList()));
+                    f.inputs() == null ? null : f.inputs().stream().map(r::input).toList(), f.result() == null ? null : r.type(f.result())));
         }
         for (Ast.NetDecl d : a.nets) {
             Ast.NetDecl n = new Ast.NetDecl(d.keyword, d.label == null ? null : r.decl(d.label), r.decl(d.name));
@@ -221,6 +222,8 @@ final class Modules {
             for (Ast.Input i : d.inputs) n.inputs.add(r.input(i));
             d.netInputs.forEach((k, v) -> n.netInputs.put(k, r.use(v)));
             n.outputs.addAll(d.outputs);
+            d.outputTypes.forEach((k, v) -> n.outputTypes.put(k, v == null ? null : r.type(v)));
+            d.letTypes.forEach((k, v) -> n.letTypes.put(k, r.type(v)));
             d.outputDims.forEach((k, v) -> n.outputDims.put(k, r.exprs(v, Set.of())));
             for (Ast.Let l : d.lets) n.lets.add(new Ast.Let(l.name(), r.expr(l.value(), local), l.dims() == null ? null : r.exprs(l.dims(), Set.of())));
             for (Ast.Let l : d.results) n.results.add(new Ast.Let(l.name(), r.expr(l.value(), local), l.dims()));
@@ -283,7 +286,9 @@ final class Modules {
                 error(at, "module '" + m.name + "' has no " + (type ? "type" : "node, net, func, const or lambda") + " called '" + rest + "'");
         }
 
-        Ast.Input input(Ast.Input i) { return new Ast.Input(i.name(), i.initial(), i.hasDefault(), exprs(i.dims(), Set.of())); }
+        Ast.Input input(Ast.Input i) {
+            return new Ast.Input(i.name(), i.initial(), i.hasDefault(), exprs(i.dims(), Set.of()), i.type() == null ? null : type(i.type()), i.text());
+        }
 
         List<Ast.Expr> exprs(List<Ast.Expr> es, Set<String> local) {
             List<Ast.Expr> out = new ArrayList<>();

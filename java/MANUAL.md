@@ -20,7 +20,7 @@ You need no programming experience. If you can write `y = 2 * x + 1`, you can wr
 
 1. [Starting NDL](#1-starting-ndl)
 2. [Your first program](#2-your-first-program)
-3. [Numbers and maths](#3-numbers-and-maths)
+3. [Numbers and maths](#3-numbers-and-maths), true or false (`Bool`) and text (`String`)
 4. [Nodes: the boxes](#4-nodes-the-boxes)
 5. [Nets: joining the boxes](#5-nets-joining-the-boxes)
 6. [Time and loops](#6-time-and-loops)
@@ -122,7 +122,7 @@ Formulas look like school maths:
 `^` comes first, then `*` `/` `%`, then `+` `-`. So `1 + 2 * 3 ^ 2` is `19`. Be careful:
 `-2 ^ 2` is `-4`, because the power comes before the minus. Write `(-2) ^ 2` for `4`.
 
-**True and false are numbers.** A comparison gives `1` for true and `0` for false:
+**True and false.** A comparison gives `true` or `false` (inside, these are `1` and `0`):
 
 | You write                            | Meaning                                           |
 | ------------------------------------ | ------------------------------------------------- |
@@ -149,6 +149,65 @@ For example, `x > 0 ? x : -x` is the size of `x` without its sign.
 
 Something like `0 / 0` doesn't stop the program. It gives **NaN** ("not a number"),
 and the simulator's status line warns you about it.
+
+### Three types: Float, Bool and String
+
+Every value has a type. Until now all of them were `Float` (written `Num` after
+`type Num = Float;`). There are two more:
+
+| Type     | Values                        | Shown as        |
+| -------- | ----------------------------- | --------------- |
+| `Float`  | numbers: `3`, `-0.5`, `1e6`   | `3.0`, `-0.5`   |
+| `Bool`   | `true`, `false`               | `true`, `false` |
+| `String` | text: `"hello"`, `""`         | `hello`         |
+
+```ndl
+type Num = Float;
+
+net Hello(name: String = "world", loud: Bool = false) -> (greeting: String, size: Num, long: Bool) {
+    let g = "Hello, " + name + (loud ? "!" : ".");
+    greeting = g;              // Hello, world.
+    size = len(g);             // 13
+    long = len(g) > 10;        // true
+}
+```
+
+**Bool mixes with numbers.** `true` counts as `1` and `false` as `0` in maths, so
+`count + (x > 0)` adds one when `x` is positive. A number used as a test is true unless it is `0`.
+
+**String never mixes.** `"n = " + 3` is a mistake: turn the number into text first,
+`"n = " + str(3)`. What works on Strings:
+
+| You write              | Gives                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| `"ab" + "cd"`          | `"abcd"`: joins them                                                                         |
+| `s == t`, `s != t`     | the same text, or not                                                                        |
+| `s < t` and the others | dictionary order: `"apple" < "banana"`                                                       |
+| `len(s)`               | how many characters                                                                          |
+| `sub(s, i, n)`         | `n` characters from place `i` (the first is 0): `sub("hello", 1, 3)` is `"ell"`              |
+| `find(s, t)`           | where `t` first is in `s` (from 0), or `-1`                                                  |
+| `str(x)`               | text of a number or Bool: `str(2.5)` is `"2.5"`, `str(3)` is `"3"`, `str(true)` is `"true"` |
+| `num(s)`               | the number in a text: `num("12.5")` is `12.5`, `num("hi")` is NaN                            |
+| `"a\tb"`, `"say \"hi\""` | inside quotes: `\t` a tab, `\n` a new line, `\"` a quote, `\\` a backslash              |
+
+- A String can be an input, an output, a `let`, a `const NAME = "pump";`, the input or result of a func, and
+  an array (`["red", "green"]`). A let that reads itself keeps text from step to step: `let log = log + "*";`.
+- On the command line, a String input takes the text as it is: `"name=Ada Lovelace"`. A Bool input takes
+  `true` or `false`. In the simulator, type them in the inputs table the same way.
+- In the printed table, tabs and line breaks inside a String are written `\t` and `\n`, so the columns stay in place.
+- Text isn't plotted. Bools are plotted as 1 and 0.
+- The C output works with UTF-8, so `len("é")` is `1` there too.
+
+`examples/traffic.ndl` is a traffic light that uses all three types.
+
+| Message                                                  | What to do                                 |
+| -------------------------------------------------------- | ------------------------------------------ |
+| `a String and a number cannot be added; ... str(...)`    | `"n = " + str(n)`                          |
+| `output 'o' is a number but gets a String; ... num(...)` | the types of the two sides differ          |
+| `a String can only be compared with a String ...`        | compare text with text                     |
+| `a String is not true or false; compare it, ...`         | write `s != ""` instead of `s` as a test   |
+| `the two sides of ? : must both be Strings, or neither`  | give both sides the same type              |
+| `this string is never closed with " on its line`         | a closing `"` is missing                   |
 
 ## 4. Nodes: the boxes
 
@@ -708,6 +767,7 @@ All of these are in the `examples` folder.
 - **`nets.ndl`**: `compare`, `merge` and `split` on small nets (section 8).
 - **`modules/`**: a project of three files that import each other: a 4-bit adder made of gates (section 8).
 - **`bst.ndl`**: a binary search tree kept in arrays; draw it with `bst.awk`.
+- **`traffic.ndl`**: a traffic light with `Bool` and `String` values: lamps, a walk sign and a history (section 3).
 - **`lambdas.ndl`**: lambdas: `map`, `fold`, `compose`, functions that make functions, and Church numerals (section 7).
 
 ### The neural network, explained
@@ -1057,6 +1117,8 @@ NDL explains every mistake in a sentence and points to where it is. The most com
 // comment          /* longer comment */
 
 type Num = Float;                         a name for the number type
+Bool   true false                         Bool mixes with numbers: true is 1, false is 0
+String "text"  "a\tb"                     s + t  len(s)  sub(s, i, n)  find(s, t)  str(x)  num(s)
 const N = 3;                              a fixed number
 
 node Name(in1: Num, in2: Num = 5) -> (out1: Num, out2: Num) {

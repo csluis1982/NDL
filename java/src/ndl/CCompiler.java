@@ -35,7 +35,18 @@ public final class CCompiler {
         for (Network.External e : ext) s.append(quote(e.name())).append(", ");
         s.append("0};\nstatic double in[] = {");
         for (Network.External e : ext) s.append(num(e.in().value)).append(", ");
+        s.append("0};\n/* 0 a number, 1 a Bool, 2 a String. */\nstatic const int inTypes[] = {");
+        for (Network.External e : ext) s.append(e.in().type().ordinal()).append(", ");
         s.append("0};\n");
+        boolean text = Compiler.text(net);
+        if (text) {
+            s.append("\n/* The strings written in the program; a String value is the number of its text. */\n");
+            s.append("static const char *LIT[] = {");
+            for (String x : net.strings) s.append(cString(x)).append(", ");
+            s.append("0};\nstatic const size_t LITN[] = {");
+            for (String x : net.strings) s.append(x.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).append(", ");
+            s.append("0};\n").append(TEXT);
+        }
 
         // Only functions the nodes call, with numbered C names, since NDL names may use letters C does not allow.
         java.util.Set<String> called = new java.util.LinkedHashSet<>();
@@ -92,9 +103,15 @@ public final class CCompiler {
          .append(quote("t" + String.join("", net.terminals.stream().map(o -> "\t" + o.label()).toList())))
          .append(");\n    for (long k = 0; k < steps; k++) {\n        t = k * dt;\n        step();\n        put_num(t);\n");
         for (Network.Terminal o : net.terminals)
-            s.append("        putchar('\\t'); put_num(v[").append(o.slot()).append("]);\n");
+            s.append("        putchar('\\t'); ").append(switch (o.type()) {
+                case NUM -> "put_num(v[" + o.slot() + "]);";
+                case BOOL -> "fputs(v[" + o.slot() + "] != 0 ? \"true\" : \"false\", stdout);";
+                case STR -> "put_text(v[" + o.slot() + "]);";
+            }).append("\n");
         s.append("        putchar('\\n');\n    }\n}\n");
-        s.append(MAIN.replace("@BIG_STACK@", funcs.isEmpty() ? "0" : "1"));
+        s.append(MAIN.replace("@BIG_STACK@", funcs.isEmpty() ? "0" : "1")
+                .replace("@TEXT@\n", text ? "    for (i = 0; LIT[i]; i++) s_text(LIT[i], LITN[i]);\n" : "")
+                .replace("@STR_INPUT@", text ? "if (inTypes[k] == 2) in[k] = s_text(eq + 1, strlen(eq + 1));\n            else " : ""));
         return s.toString();
     }
 
@@ -132,6 +149,7 @@ public final class CCompiler {
         if (e instanceof Ast.Call call) {
             List<String> args = call.args().stream().map(a -> c(a, scope, funcs)).toList();
             if (funcs.containsKey(call.name())) return funcs.get(call.name()) + "(" + String.join(", ", args) + ")";
+            if (call.name().startsWith("$")) return "s_" + call.name().substring(1) + "(" + String.join(", ", args) + ")";
             return String.format(BUILTINS.get(call.name()), args.toArray());
         }
         if (e instanceof Ast.Unary u) {
@@ -173,6 +191,18 @@ public final class CCompiler {
         return q.append('"').toString();
     }
 
+    /** A C string literal of the UTF-8 bytes; octal escapes, since a hex escape would eat the digits after it. */
+    private static String cString(String s) {
+        StringBuilder q = new StringBuilder("\"");
+        for (byte b : s.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            int c = b & 0xff;
+            if (c == '"' || c == '\\') q.append('\\').append((char) c);
+            else if (c >= 32 && c < 127 && c != '?') q.append((char) c);    // no ?, so no trigraphs
+            else q.append(String.format("\\%03o", c));
+        }
+        return q.append('"').toString();
+    }
+
     private static String comment(String s) { return s.replace("*/", "* /"); }
 
     private static final String HEAD = """
@@ -207,14 +237,14 @@ public final class CCompiler {
             return pow(x, y);
         }
 
-        /* Prints a number the way Java does: 0.5, 120.0, 1.0E-4, NaN, Infinity. */
-        static void put_num(double x) {
+        /* Writes a number the way Java does: 0.5, 120.0, 1.0E-4, NaN, Infinity. */
+        static void fmt_num(char *o, double x) {
             char buf[40], digits[20];
             int p, e, n, i;
-            if (x != x) { fputs("NaN", stdout); return; }
-            if (isinf(x)) { fputs(x > 0 ? "Infinity" : "-Infinity", stdout); return; }
-            if (signbit(x)) { putchar('-'); x = -x; }
-            if (x == 0) { fputs("0.0", stdout); return; }
+            if (x != x) { strcpy(o, "NaN"); return; }
+            if (isinf(x)) { strcpy(o, x > 0 ? "Infinity" : "-Infinity"); return; }
+            if (signbit(x)) { *o++ = '-'; x = -x; }
+            if (x == 0) { strcpy(o, "0.0"); return; }
             for (p = 1; p < 17; p++) {           /* fewest digits that read back as x */
                 snprintf(buf, sizeof buf, "%.*e", p, x);
                 if (strtod(buf, 0) == x) break;
@@ -226,19 +256,191 @@ public final class CCompiler {
             digits[n] = 0;
             if (x >= 1e-3 && x < 1e7) {
                 if (e >= 0) {
-                    for (i = 0; i <= e; i++) putchar(i < n ? digits[i] : '0');
-                    putchar('.');
-                    if (n > e + 1) fputs(digits + e + 1, stdout); else putchar('0');
+                    for (i = 0; i <= e; i++) *o++ = i < n ? digits[i] : '0';
+                    *o++ = '.';
+                    if (n > e + 1) { strcpy(o, digits + e + 1); o += strlen(o); } else *o++ = '0';
                 } else {
-                    fputs("0.", stdout);
-                    for (i = 1; i < -e; i++) putchar('0');
-                    fputs(digits, stdout);
+                    *o++ = '0';
+                    *o++ = '.';
+                    for (i = 1; i < -e; i++) *o++ = '0';
+                    strcpy(o, digits);
+                    o += strlen(o);
                 }
+                *o = 0;
             } else {
-                printf("%c.%sE%d", digits[0], n > 1 ? digits + 1 : "0", e);
+                sprintf(o, "%c.%sE%d", digits[0], n > 1 ? digits + 1 : "0", e);
             }
         }
 
+        static void put_num(double x) { char b[64]; fmt_num(b, x); fputs(b, stdout); }
+
+        """;
+
+    /** The string table, with the same rules as Strings in the simulator. Lengths and places count UTF-8 characters. */
+    private static final String TEXT = """
+
+        static char **S;
+        static size_t *SN, nS, capS;
+        static long *H;            /* hash table of places in S, -1 when empty */
+        static size_t capH;
+
+        static size_t s_hash(const char *p, size_t n) {
+            size_t h = 1469598103934665603u, i;
+            for (i = 0; i < n; i++) h = (h ^ (unsigned char)p[i]) * 1099511628211u;
+            return h;
+        }
+
+        static inline void *s_more(void *p, size_t n) {
+            p = realloc(p, n);
+            if (!p) { fputs("Out of memory for strings.\\n", stderr); exit(1); }
+            return p;
+        }
+
+        /* The number of the text p (n bytes), adding it to the table if it is new. */
+        static inline double s_text(const char *p, size_t n) {
+            size_t h, i;
+            long k;
+            if (2 * (nS + 1) > capH) {
+                capH = capH ? 2 * capH : 64;
+                H = s_more(H, capH * sizeof *H);
+                for (i = 0; i < capH; i++) H[i] = -1;
+                for (i = 0; i < nS; i++) {
+                    h = s_hash(S[i], SN[i]) & (capH - 1);
+                    while (H[h] >= 0) h = (h + 1) & (capH - 1);
+                    H[h] = (long)i;
+                }
+            }
+            h = s_hash(p, n) & (capH - 1);
+            while ((k = H[h]) >= 0) {
+                if (SN[k] == n && !memcmp(S[k], p, n)) return (double)k;
+                h = (h + 1) & (capH - 1);
+            }
+            if (nS == capS) {
+                capS = capS ? 2 * capS : 64;
+                S = s_more(S, capS * sizeof *S);
+                SN = s_more(SN, capS * sizeof *SN);
+            }
+            S[nS] = s_more(0, n + 1);
+            memcpy(S[nS], p, n);
+            S[nS][n] = 0;
+            SN[nS] = n;
+            H[h] = (long)nS;
+            return (double)nS++;
+        }
+
+        /* The place of x in the table; anything else reads as "" (place 0). */
+        static size_t s_at(double x) {
+            size_t k;
+            if (!(x >= 0 && x < (double)nS)) return 0;
+            k = (size_t)x;
+            return (double)k == x ? k : 0;
+        }
+
+        static inline int s_lead(unsigned char c) { return (c & 0xC0) != 0x80; }
+
+        static size_t s_chars(const char *p, size_t n) {
+            size_t i, c = 0;
+            for (i = 0; i < n; i++) c += s_lead((unsigned char)p[i]);
+            return c;
+        }
+
+        /* The byte where character number c starts (or n). */
+        static size_t s_byte(const char *p, size_t n, size_t c) {
+            size_t i = 0;
+            while (i < n && c > 0) { i++; while (i < n && !s_lead((unsigned char)p[i])) i++; c--; }
+            return i;
+        }
+
+        static inline double s_cat(double a, double b) {
+            size_t x = s_at(a), y = s_at(b);
+            char *p = s_more(0, SN[x] + SN[y] + 1);
+            double r;
+            memcpy(p, S[x], SN[x]);
+            memcpy(p + SN[x], S[y], SN[y]);
+            r = s_text(p, SN[x] + SN[y]);
+            free(p);
+            return r;
+        }
+
+        static inline double s_cmp(double a, double b) {
+            size_t x = s_at(a), y = s_at(b), n = SN[x] < SN[y] ? SN[x] : SN[y];
+            int c = memcmp(S[x], S[y], n);
+            if (c) return c < 0 ? -1 : 1;
+            return SN[x] < SN[y] ? -1 : SN[x] > SN[y] ? 1 : 0;
+        }
+
+        static inline double s_len(double s) { size_t x = s_at(s); return (double)s_chars(S[x], SN[x]); }
+
+        static inline double s_sub(double s, double i, double n) {
+            size_t x = s_at(s), chars = s_chars(S[x], SN[x]), from, to;
+            double f = floor(i), c = floor(n);
+            if (f < 0 || f != f) f = 0;
+            if (!(f < (double)chars) || !(c > 0)) return 0;
+            if (c > (double)chars - f) c = (double)chars - f;
+            from = s_byte(S[x], SN[x], (size_t)f);
+            to = s_byte(S[x], SN[x], (size_t)(f + c));
+            return s_text(S[x] + from, to - from);
+        }
+
+        static inline double s_find(double s, double t) {
+            size_t x = s_at(s), y = s_at(t), i;
+            if (SN[y] > SN[x]) return -1;
+            for (i = 0; i + SN[y] <= SN[x]; i++)
+                if (!memcmp(S[x] + i, S[y], SN[y])) return (double)s_chars(S[x], i);
+            return -1;
+        }
+
+        static inline double s_str(double x) {
+            char b[64];
+            size_t n;
+            fmt_num(b, x);
+            n = strlen(b);
+            if (n > 2 && b[n - 2] == '.' && b[n - 1] == '0') n -= 2;
+            return s_text(b, n);
+        }
+
+        static inline double s_strb(double x) { return x != 0 ? s_text("true", 4) : s_text("false", 5); }
+
+        /* The number a string spells, or NaN. Spaces around it are allowed; nothing else is. */
+        static inline double s_num(double s) {
+            size_t x = s_at(s), a = 0, b = SN[x], i, d = 0;
+            const char *p = S[x];
+            char *copy;
+            double r;
+            while (a < b && (unsigned char)p[a] <= ' ') a++;
+            while (b > a && (unsigned char)p[b - 1] <= ' ') b--;
+            i = a;
+            if (i < b && (p[i] == '+' || p[i] == '-')) i++;
+            while (i < b && p[i] >= '0' && p[i] <= '9') { i++; d++; }
+            if (i < b && p[i] == '.') { i++; while (i < b && p[i] >= '0' && p[i] <= '9') { i++; d++; } }
+            if (d == 0) return NAN;
+            if (i < b && (p[i] == 'e' || p[i] == 'E')) {
+                size_t e = 0;
+                i++;
+                if (i < b && (p[i] == '+' || p[i] == '-')) i++;
+                while (i < b && p[i] >= '0' && p[i] <= '9') { i++; e++; }
+                if (e == 0) return NAN;
+            }
+            if (i != b) return NAN;
+            copy = s_more(0, b - a + 1);
+            memcpy(copy, p + a, b - a);
+            copy[b - a] = 0;
+            r = strtod(copy, 0);
+            free(copy);
+            return r;
+        }
+
+        /* A String in the table of results: tabs and line breaks are written \\t, \\n and \\r. */
+        static inline void put_text(double s) {
+            size_t x = s_at(s), i;
+            for (i = 0; i < SN[x]; i++) {
+                char c = S[x][i];
+                if (c == '\\t') fputs("\\\\t", stdout);
+                else if (c == '\\n') fputs("\\\\n", stdout);
+                else if (c == '\\r') fputs("\\\\r", stdout);
+                else putchar(c);
+            }
+        }
         """;
 
     private static final String MAIN = """
@@ -265,6 +467,7 @@ public final class CCompiler {
 
         int main(int argc, char **argv) {
             int i, k;
+            @TEXT@
             for (i = 1; i < argc; i++) {
                 if (!strcmp(argv[i], "--steps") && i + 1 < argc) {
                     double d = number(argv[++i]);
@@ -277,7 +480,8 @@ public final class CCompiler {
                     for (k = 0; eq && k < INPUTS; k++)
                         if (strlen(inNames[k]) == (size_t)(eq - argv[i]) && !strncmp(inNames[k], argv[i], eq - argv[i])) break;
                     if (!eq || k == INPUTS) usage("Unknown option or input: ", argv[i]);
-                    in[k] = number(eq + 1);
+                    @STR_INPUT@if (inTypes[k] == 1 && (!strcmp(eq + 1, "true") || !strcmp(eq + 1, "false"))) in[k] = !strcmp(eq + 1, "true");
+                    else in[k] = number(eq + 1);
                 }
             }
             if (!(dt > 0) || isinf(dt)) usage("dt must be greater than 0", "");

@@ -32,6 +32,8 @@ final class ArrayExpander {
     private final Ast ast;
     private List<Diag> diags;
     private final Map<String, Double> consts = new HashMap<>();
+    /** const NAME = "text"; */
+    private final Map<String, Ast.Expr> texts = new HashMap<>();
     private final Map<String, Sig> sigs = new HashMap<>();
     private final Map<String, List<int[]>> funcs = new HashMap<>();
     /** In the net being expanded: a let or net input that holds a node or net -> what it is. */
@@ -54,9 +56,11 @@ final class ArrayExpander {
     private void run() {
         for (Ast.Let c : ast.consts) {
             try {
-                if (consts.containsKey(c.name().text())) throw error(c.name(), "const '" + c.name().text() + "' is defined twice");
-                Double v = fold(one(ex(c.value()), c.value().at()));
-                if (v == null) throw error(c.value().at(), "a const must be a number known before the program runs");
+                if (consts.containsKey(c.name().text()) || texts.containsKey(c.name().text())) throw error(c.name(), "const '" + c.name().text() + "' is defined twice");
+                Ast.Expr e = one(ex(c.value()), c.value().at());
+                if (e instanceof Ast.Str) { texts.put(c.name().text(), e); continue; }
+                Double v = fold(e);
+                if (v == null) throw error(c.value().at(), "a const must be a number, true, false or \"text\", known before the program runs");
                 consts.put(c.name().text(), v);
             } catch (Stop s) { /* reported */ }
         }
@@ -127,7 +131,7 @@ final class ArrayExpander {
             String name = i.name().text();
             if (nets.contains(name)) { out.add(i); scope.put(name, new One(new Ast.Var(i.name(), name))); continue; }
             int[] d = sizes(i.dims());
-            for (String s : suffixes(d)) out.add(new Ast.Input(tok(i.name(), name + s), i.initial(), i.hasDefault()));
+            for (String s : suffixes(d)) out.add(i.named(tok(i.name(), name + s)));
             scope.put(name, grid(i.name(), name, d, 0));
         }
         return out;
@@ -147,6 +151,7 @@ final class ArrayExpander {
                 for (int k = 0; k < leaves.size(); k++) {
                     Ast.Output x = new Ast.Output(tok(o.name, o.name.text() + names.get(k)));
                     x.lambda = new Ast.Lambda(null, leaves.get(k));
+                    x.type = o.type;
                     outs.add(x);
                 }
             }
@@ -158,8 +163,9 @@ final class ArrayExpander {
     private Ast.Func func(Ast.Func f) {
         scope = new HashMap<>();
         try {
-            List<Token> ps = inputs(f.inputs(), Set.of()).stream().map(Ast.Input::name).toList();
-            return new Ast.Func(f.name(), new Ast.Lambda(ps, one(ex(f.lambda().body()), f.lambda().body().at())));
+            List<Ast.Input> ins = inputs(f.inputs(), Set.of());
+            List<Token> ps = ins.stream().map(Ast.Input::name).toList();
+            return new Ast.Func(f.name(), new Ast.Lambda(ps, one(ex(f.lambda().body()), f.lambda().body().at())), ins, f.result());
         } catch (Stop s) { return f; }
     }
 
@@ -193,6 +199,7 @@ final class ArrayExpander {
                 Sig s = instance(l.value());
                 if (s != null) instOf.put(l.name().text(), s);
             }
+            Map<String, Token> letTypes = new HashMap<>();
             Map<String, int[]> shapes = letShapes(d);
             if (shapes == null) return;
             bindLets(d, shapes);
@@ -203,8 +210,11 @@ final class ArrayExpander {
                     List<Ast.Expr> leaves = fit(ex(l.value()), dims, l.name(), l.value().at());
                     List<String> names = suffixes(dims);
                     lets.addAll(earlier(l.name(), names, leaves));
-                    for (int k = 0; k < leaves.size(); k++)
+                    Token ty = d.letTypes.get(l.name().text());
+                    for (int k = 0; k < leaves.size(); k++) {
                         lets.add(new Ast.Let(tok(l.name(), l.name().text() + names.get(k)), leaves.get(k)));
+                        if (ty != null) letTypes.put(l.name().text() + names.get(k), ty);
+                    }
                 } catch (Stop s) { /* reported */ }
             }
             List<Ast.Let> results = new ArrayList<>();
@@ -219,10 +229,16 @@ final class ArrayExpander {
                 } catch (Stop s) { /* reported */ }
             }
             List<Token> outs = new ArrayList<>();
+            Map<String, Token> outTypes = new HashMap<>();
             for (Token o : d.outputs) {
                 List<Ast.Expr> dimExprs = d.outputDims.get(o.text());
-                for (String s : suffixes(dimExprs == null ? new int[0] : sizes(dimExprs))) outs.add(tok(o, o.text() + s));
+                for (String s : suffixes(dimExprs == null ? new int[0] : sizes(dimExprs))) {
+                    outs.add(tok(o, o.text() + s));
+                    if (d.outputTypes.containsKey(o.text())) outTypes.put(o.text() + s, d.outputTypes.get(o.text()));
+                }
             }
+            d.outputTypes.clear(); d.outputTypes.putAll(outTypes);
+            d.letTypes.clear(); d.letTypes.putAll(letTypes);
             d.inputs.clear(); d.inputs.addAll(ins);
             d.lets.clear(); d.lets.addAll(lets);
             d.results.clear(); d.results.addAll(results);
@@ -376,6 +392,7 @@ final class ArrayExpander {
             Val b = scope.get(v.name());
             if (b != null) return b;
             Double c = consts.get(v.name());
+            if (c == null && texts.containsKey(v.name())) return new One(new Ast.Str(v.at(), ((Ast.Str) texts.get(v.name())).value()));
             return new One(c != null ? new Ast.Num(v.at(), c) : e);
         }
         if (e instanceof Ast.ArrayLit a) {
@@ -556,6 +573,7 @@ final class ArrayExpander {
         }
         Val v = ex(c.args().get(0));
         if (!(v instanceof Many m)) {
+            if (f.equals("len")) return new One(new Ast.Call(c.at(), "len", List.of(((One) v).e())));   // a String's length, while running
             if (f.equals("min") || f.equals("max")) throw error(c.at(), "'" + f + "' needs 2 values or one array");
             throw error(c.args().get(0).at(), "'" + f + "' needs an array");
         }
@@ -591,6 +609,7 @@ final class ArrayExpander {
     /** The value of an expression made only of numbers, or null. */
     private static Double fold(Ast.Expr e) {
         if (e instanceof Ast.Num n) return n.value();
+        if (e instanceof Ast.Bool b) return b.value() ? 1.0 : 0.0;
         if (e instanceof Ast.Unary u) {
             Double a = fold(u.arg());
             return a == null ? null : u.op().equals("-") ? -a : a == 0 ? 1.0 : 0.0;

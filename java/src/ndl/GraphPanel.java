@@ -92,7 +92,12 @@ final class GraphPanel extends JPanel {
         return c;
     }
 
-    void setValues(double[] v) { values = v; repaint(); }
+    void setValues(double[] v) { setValues(v, k -> fmt(v[k])); }
+
+    /** text gives what to show for the value of a slot. */
+    void setValues(double[] v, java.util.function.IntFunction<String> text) { values = v; shown = text; repaint(); }
+
+    private java.util.function.IntFunction<String> shown;
 
     /** Each node sits one row below the lowest node that feeds it. */
     private void layoutNodes() {
@@ -174,7 +179,7 @@ final class GraphPanel extends JPanel {
         Network.Wire w = bundle.get(0);
         Point a = at.get(w.from());
         String text = bundle.size() > 2 ? bundle.size() + " values" : String.join(", ", bundle.stream()
-                .map(x -> x.label() + (values == null ? "" : " = " + fmt(values[x.slot()]))).toList());
+                .map(x -> x.label() + (values == null ? "" : " = " + shown.apply(x.slot()))).toList());
         Path2D path = new Path2D.Double();
         double x2, y2, lx, ly;
         if (w.delayed()) {

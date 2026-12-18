@@ -13,8 +13,10 @@ final class Evaluator {
 
     private final Network net;
     private final Map<String, Body> bodies = new HashMap<>();
+    /** The strings of the running network. */
+    final Strings strings;
 
-    Evaluator(Network net) { this.net = net; }
+    Evaluator(Network net) { this.net = net; strings = new Strings(net.strings); }
 
     double constant(Ast.Expr e) { return guard(code(e, Map.of()), new double[0]); }
 
@@ -37,6 +39,7 @@ final class Evaluator {
 
     private void unknown(Ast.Expr e, List<Diag> ds) {
         if (e instanceof Ast.NodeCall || e instanceof Ast.Member) ds.add(Diag.error(e.at(), "nodes cannot be used here"));
+        else if (e instanceof Ast.Call c && Builtins.TEXT.contains(c.name())) ds.add(Diag.error(c.at(), "'" + c.name() + "' cannot be used here"));
         else if (e instanceof Ast.Var v && !v.name().equals("t") && !v.name().equals("PI")) {
             Network.Func f = net.funcs.get(v.name());
             if (f == null || !f.params().isEmpty()) ds.add(Diag.error(v.at(), "unknown name '" + v.name() + "'"));
@@ -63,6 +66,7 @@ final class Evaluator {
 
     Code code(Ast.Expr e, Map<String, Integer> scope) {
         if (e instanceof Ast.Num n) { double v = n.value(); return env -> v; }
+        if (e instanceof Ast.Bool b) { double v = b.value() ? 1 : 0; return env -> v; }
         if (e instanceof Ast.Var v) {
             Integer slot = scope.get(v.name());
             if (slot != null) { int i = slot; return env -> env[i]; }
@@ -73,6 +77,7 @@ final class Evaluator {
             Code[] args = c.args().stream().map(a -> code(a, scope)).toArray(Code[]::new);
             Network.Func f = net.funcs.get(c.name());
             if (f != null) return call(f, args);
+            if (c.name().startsWith("$")) return text(c.name(), args);
             var fn = Builtins.ALL.get(c.name()).apply();
             return env -> fn.applyAsDouble(values(args, env));
         }
@@ -102,6 +107,22 @@ final class Evaluator {
             case "&&" -> env -> bool(l.run(env) != 0 && r.run(env) != 0);
             case "||" -> env -> bool(l.run(env) != 0 || r.run(env) != 0);
             default -> throw new IllegalStateException(b.op());
+        };
+    }
+
+    /** The functions on strings that Types writes. */
+    private Code text(String name, Code[] a) {
+        Strings s = strings;
+        return switch (name) {
+            case "$cat" -> env -> s.cat(a[0].run(env), a[1].run(env));
+            case "$cmp" -> env -> s.cmp(a[0].run(env), a[1].run(env));
+            case "$len" -> env -> s.len(a[0].run(env));
+            case "$sub" -> env -> s.sub(a[0].run(env), a[1].run(env), a[2].run(env));
+            case "$find" -> env -> s.find(a[0].run(env), a[1].run(env));
+            case "$str" -> env -> s.str(a[0].run(env));
+            case "$strb" -> env -> s.strb(a[0].run(env));
+            case "$num" -> env -> s.num(a[0].run(env));
+            default -> throw new IllegalStateException(name);
         };
     }
 

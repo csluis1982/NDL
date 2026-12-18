@@ -1,0 +1,38 @@
+// Bool and String: a traffic light that says what it is doing.
+//
+// Run:  java -jar build/ndl.jar run examples/traffic.ndl --steps 12 walker=true "street=Elm Road"
+
+type Num = Float;
+type Colour = String;               // a name for a type works for String and Bool too
+
+const GREEN = 4;                    // steps in each colour
+const YELLOW = 2;
+const RED = 3;
+
+func colour(phase: Num) -> (c: Colour) { c = phase == 0 ? "green" : phase == 1 ? "yellow" : "red"; }
+
+// A func may call itself: adds spaces until the text is n characters long.
+func pad(s: String, n: Num) -> (r: String) { r = len(s) >= n ? s : pad(s + " ", n); }
+
+node Lamp(lit: Colour, mine: Colour) -> (on: Bool, look: String) {
+    on = lit == mine;                                   // == on Strings: the same text
+    look = lit == mine ? "(" + sub(mine, 0, 1) + ")" : "( )";   // (g) when lit, ( ) when dark
+}
+
+net Traffic(street: String = "Main St", walker: Bool = false)
+        -> (light: Colour, go: Bool, lamps: String, sign: String, history: String, says: String) {
+    let k = k + 1;                                      // 1, 2, 3, ...
+    let pos = (k - 1) % (GREEN + YELLOW + RED);
+    let c = colour(pos < GREEN ? 0 : pos < GREEN + YELLOW ? 1 : 2);
+    let r = Lamp(lit: c, mine: "red");
+    let y = Lamp(lit: c, mine: "yellow");
+    let g = Lamp(lit: c, mine: "green");
+    // A String that remembers: the first letter of each colour, the last 10 kept.
+    let h: String = sub(h + sub(c, 0, 1), max(0, len(h) - 9), 10);
+    light = c;
+    go = g.on;
+    lamps = r.look + y.look + g.look;
+    sign = walker ? (r.on ? "WALK" : "WAIT") : "";
+    history = h;
+    says = pad(street, 10) + "| " + (g.on ? "go" : "stop") + " after " + str(k) + " steps";
+}

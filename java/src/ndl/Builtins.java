@@ -27,6 +27,13 @@ public final class Builtins {
         two("min", Math::min); two("max", Math::max); two("pow", Math::pow);
     }
 
+    /** Functions on strings. Types turns each call into one of the $ forms below, by the types it is given. */
+    static final java.util.Set<String> TEXT = java.util.Set.of("str", "num", "len", "sub", "find");
+
+    static {
+        for (String t : TEXT) ALL.put(t, new Fn(t.equals("sub") ? 3 : t.equals("find") ? 2 : 1, null, null));
+    }
+
     public static boolean has(String name) { return ALL.containsKey(name); }
 
     private Builtins() {}

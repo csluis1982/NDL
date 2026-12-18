@@ -54,18 +54,25 @@ final class NetBuilder {
         boolean none = ast.nets.isEmpty() || ast.noTop;
         NetBuilder b = new NetBuilder(ast, diags, none ? null : ast.nets.get(ast.nets.size() - 1));
         b.run();
+        b.types();
         // Nets the last one never uses are still checked.
         Set<Ast.NetDecl> seen = new HashSet<>(b.reached);
         for (int i = ast.nets.size() - (none ? 1 : 2); i >= 0; i--) {
             if (seen.contains(ast.nets.get(i))) continue;
             NetBuilder other = new NetBuilder(ast, diags, ast.nets.get(i));
             other.run();
+            other.types();
             seen.addAll(other.reached);
         }
         return b.net;
     }
 
     private void error(Token t, String m) { diags.add(Diag.error(t, m)); }
+
+    /** Numbers, Bools and Strings, once the net is built without mistakes. */
+    private void types() { if (top != null && !failed()) Types.check(net, ast, diags); }
+
+    private Network.Type type(Token t) { return Types.resolve(ast, t); }
     private boolean failed() { return diags.stream().anyMatch(Diag::isError); }
 
     private void run() {
@@ -101,6 +108,10 @@ final class NetBuilder {
             if (ref == null) continue;
             use(ref.node);
             links.terminal(ref.node, ref.out, r.name().text());
+            int k = net.terminals.size() - 1;
+            Network.Terminal t = net.terminals.get(k);
+            net.terminals.set(k, new Network.Terminal(t.label(), t.slot(), type(top.outputTypes.get(r.name().text()))));
+            net.terminalAt.put(k, r.name());
         }
         if (failed()) return;
         if (net.terminals.isEmpty()) links.warn(ast.net, "the network has no output");
@@ -133,6 +144,9 @@ final class NetBuilder {
         Network.Node n = create(name, at, i.name().text(), new Ast.Var(i.name(), i.name().text()));
         n.entry = true;
         Network.In in = new Network.In(i.name().text(), i.initial());
+        in.want = type(i.type());
+        in.text = i.text();
+        n.outputs.get(0).want = in.want;
         if (in.name.equals("t")) in.source = Network.Source.TIME;
         if (in.name.equals("dt")) in.source = Network.Source.DT;
         n.inputs.add(in);
@@ -165,6 +179,10 @@ final class NetBuilder {
             Ast.NetDecl t = netType(l.value());
             Object made = t != null ? nest(t, prefix + name, l.name()) : shell(prefix + name, l.name(), l.value());
             if (made == null) return;
+            if (made instanceof Network.Node x && x.type.isEmpty() && d.letTypes.containsKey(name)) {
+                Token ty = d.letTypes.get(name);
+                x.outputs.get(0).want = type(ty);
+            }
             named.put(name, made);
         }
     }
@@ -207,12 +225,14 @@ final class NetBuilder {
             String x = i.name().text();
             if (d.netInputs.containsKey(x)) continue;
             Network.Node pass = create(prefix + "in." + x, null, "value", null);
+            pass.outputs.get(0).want = type(i.type());
             n.inputs.put(x, pass);
             named.put(x, pass);
         }
         makeLets(d);
         for (Token o : d.outputs) {
             Network.Node out = create(prefix + o.text(), null, "value", null);
+            out.outputs.get(0).want = type(d.outputTypes.get(o.text()));
             owner.put(out, n);
             n.outputs.put(o.text(), out);
         }
@@ -267,7 +287,7 @@ final class NetBuilder {
         }
         for (Ast.Input i : n.decl.inputs) {
             if (given.containsKey(i.name().text())) continue;
-            if (i.hasDefault()) given.put(i.name().text(), new Ast.Num(i.name(), i.initial()));
+            if (i.hasDefault()) given.put(i.name().text(), i.text() != null ? new Ast.Str(i.name(), i.text()) : new Ast.Num(i.name(), i.initial()));
             else error(e.at(), "'" + n.decl.name.text() + "' is missing input '" + i.name().text() + "'");
         }
         return given;
@@ -283,6 +303,7 @@ final class NetBuilder {
             Network.Node pass = n.inputs.get(x);
             Network.Out o = pass.outputs.get(0);
             Network.In in = new Network.In("value", 0);
+            in.want = type(i.type());
             pass.inputs.add(in);
             o.body = new Ast.Var(i.name(), "#0");
             o.scope.put("#0", 0);
@@ -322,15 +343,15 @@ final class NetBuilder {
     private void checkTypes() {
         Map<String, String> alias = new HashMap<>();
         for (Ast.Alias a : ast.aliases)
-            if (a.name().text().equals("Float") || alias.putIfAbsent(a.name().text(), a.target().text()) != null)
+            if (Types.isBasic(a.name().text()) || alias.putIfAbsent(a.name().text(), a.target().text()) != null)
                 error(a.name(), "type '" + a.name().text() + "' is defined twice");
         List<Token> uses = new ArrayList<>(ast.typesUsed);
         for (Ast.Alias a : ast.aliases) uses.add(a.target());
         for (Token t : uses) {
             String s = t.text();
-            for (int i = 0; i <= alias.size() && s != null && !s.equals("Float"); i++) s = alias.get(s);
-            if (s == null) error(t, "unknown type '" + t.text() + "'" + (ast.nets.stream().anyMatch(d -> d.name.text().equals(t.text()) || d.label != null && d.label.text().equals(t.text())) ? "; write net " + t.text() : ""));
-            else if (!s.equals("Float")) error(t, "type '" + t.text() + "' is defined by itself");
+            for (int i = 0; i <= alias.size() && s != null && !Types.isBasic(s); i++) s = alias.get(s);
+            if (s == null) error(t, "unknown type '" + t.text() + "'" + (ast.nets.stream().anyMatch(d -> d.name.text().equals(t.text()) || d.label != null && d.label.text().equals(t.text())) ? "; write net " + t.text() : "; the basic types are Float, Bool and String"));
+            else if (!Types.isBasic(s)) error(t, "type '" + t.text() + "' is defined by itself");
         }
     }
 
@@ -388,10 +409,14 @@ final class NetBuilder {
         Map<String, Integer> scope = new LinkedHashMap<>();
         for (Ast.Input i : d.inputs) {
             scope.put(i.name().text(), n.inputs.size());
-            n.inputs.add(new Network.In(i.name().text(), i.initial()));
+            Network.In in = new Network.In(i.name().text(), i.initial());
+            in.want = type(i.type());
+            in.text = i.text();
+            n.inputs.add(in);
         }
         for (Ast.Output o : d.outputs) {
             Network.Out out = new Network.Out(o.name.text(), net.slots++);
+            out.want = type(o.type);
             out.body = o.lambda.body();
             out.scope = scope;
             n.outputs.add(out);
@@ -414,7 +439,7 @@ final class NetBuilder {
                 Network.In in = n.inputs.stream().filter(i -> i.name.equals(t.text())).findFirst().orElse(null);
                 if (in == null) error(t, "node '" + n.type + "' has no input '" + t.text() + "'");
                 else if (!given.add(in.name)) error(t, "input '" + t.text() + "' is given twice");
-                else feed(n, in, args.get(k));
+                else { feed(n, in, args.get(k)); in.at = t; }
             }
             for (Ast.Input i : d.inputs) {
                 if (given.contains(i.name().text())) continue;
@@ -433,6 +458,8 @@ final class NetBuilder {
         if (constant(e)) {
             in.value = e instanceof Ast.Num x ? x.value() : -((Ast.Num) ((Ast.Unary) e).arg()).value();
             in.source = Network.Source.CONSTANT;
+            in.text = null;
+            in.at = e.at();
             return;
         }
         Ref r = ref(e, n.name + "_" + in.name);
@@ -441,6 +468,7 @@ final class NetBuilder {
 
     private void join(Ref r, Network.Node n, Network.In in, Token at) {
         use(r.node);
+        in.at = at;
         links.wire(r.node, r.out, label(r), n, in, at);
     }
 

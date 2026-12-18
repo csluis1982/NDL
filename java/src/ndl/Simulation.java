@@ -30,7 +30,16 @@ public final class Simulation {
         var hits = exact.isEmpty() ? net.externals().stream().filter(x -> x.in().name.equals(name)).toList() : exact;
         if (hits.isEmpty()) throw new SimulationException("there is no outside input called '" + name + "'");
         if (hits.size() > 1) throw new SimulationException("several nodes have '" + name + "'; write Node." + name);
-        inputs.put(hits.get(0).in(), eval.input(formula));
+        Network.In in = hits.get(0).in();
+        inputs.put(in, input(in.type(), formula));
+    }
+
+    /** A String input takes its text as it is; a Bool also takes true and false. */
+    private Evaluator.Code input(Network.Type type, String text) {
+        if (type == Network.Type.STR) { double id = eval.strings.id(text); return env -> id; }
+        String t = text.strip();
+        if (type == Network.Type.BOOL && (t.equals("true") || t.equals("false"))) { double v = t.equals("true") ? 1 : 0; return env -> v; }
+        return eval.input(text);
     }
 
     public void step() {
@@ -63,5 +72,8 @@ public final class Simulation {
     public double time() { return step * dt; }
     public long steps() { return step; }
     public double value(int slot) { return values[slot]; }
+    /** A value as text: 2.5, true, or the text of a String. */
+    public String show(Network.Type type, double value) { return eval.strings.show(type, value); }
+    public String show(Network.Terminal t) { return show(t.type(), values[t.slot()]); }
     public double[] snapshot() { return values.clone(); }
 }

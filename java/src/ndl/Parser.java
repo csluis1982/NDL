@@ -26,6 +26,7 @@ final class Parser {
             Token t = offset == 0 ? t0 : new Token(t0.kind(), t0.text(), t0.line(), t0.col(), t0.start() + offset, t0.end() + offset);
             if (t.kind() == Token.Kind.BAD) {
                 diags.add(Diag.error(t, t.text().startsWith("/*") ? "this comment is never closed with */"
+                        : t.text().startsWith("\"") ? "this string is never closed with \" on its line"
                         : Character.isDigit(t.text().charAt(0)) ? "number is too large"
                         : "unexpected character '" + t.text() + "'"));
             } else if (t.kind() != Token.Kind.COMMENT) toks.add(t);
@@ -220,10 +221,16 @@ final class Parser {
                 xs.add(new Ast.Input(name, 1.0, false));
                 continue;
             }
-            ast.typesUsed.add(qualified("a type"));
+            Token type = qualified("a type");
+            ast.typesUsed.add(type);
             List<Ast.Expr> ds = dims();
             boolean has = defaults && accept("=");
-            xs.add(new Ast.Input(name, has ? number() : 1.0, has, ds));
+            double v = 1.0;
+            String text = null;
+            if (has && cur().kind() == Token.Kind.STRING) { text = unquote(next()); v = 0; }
+            else if (has && (cur().is("true") || cur().is("false"))) v = next().is("true") ? 1 : 0;
+            else if (has) v = number();
+            xs.add(new Ast.Input(name, v, has, ds, type, text));
         } while (accept(","));
         expect(")");
         return xs;
@@ -260,6 +267,7 @@ final class Parser {
         for (Ast.Input o : signature(false)) {
             Ast.Output out = new Ast.Output(o.name());
             out.dims = o.dims();
+            out.type = o.type();
             n.outputs.add(out);
         }
         body(n.outputs);
@@ -274,13 +282,15 @@ final class Parser {
         expect("->");
         List<Ast.Output> outs = new ArrayList<>();
         Token arrow = cur();
+        Token result = null;
         for (Ast.Input o : signature(false)) {
-            if (!o.dims().isEmpty()) diags.add(Diag.error(o.name(), "a func gives one number, not an array; use a node"));
+            if (!o.dims().isEmpty()) diags.add(Diag.error(o.name(), "a func gives one value, not an array; use a node"));
             outs.add(new Ast.Output(o.name()));
+            result = o.type();
         }
         if (outs.size() != 1) { diags.add(Diag.error(arrow, "a func has exactly one output")); throw new Fail(); }
         body(outs);
-        if (outs.get(0).lambda != null) ast.funcs.add(new Ast.Func(name, new Ast.Lambda(ps, outs.get(0).lambda.body()), ins));
+        if (outs.get(0).lambda != null) ast.funcs.add(new Ast.Func(name, new Ast.Lambda(ps, outs.get(0).lambda.body()), ins, result));
     }
 
     private void newNet() {
@@ -292,6 +302,7 @@ final class Parser {
         expect("->");
         for (Ast.Input o : signature(false)) {
             d.outputs.add(o.name());
+            d.outputTypes.put(o.name().text(), o.type());
             if (!o.dims().isEmpty()) d.outputDims.put(o.name().text(), o.dims());
         }
         expect("{");
@@ -300,7 +311,12 @@ final class Parser {
             if (let) next();
             Token name = ident("let or an output name");
             List<Ast.Expr> ds = null;
-            if (let && accept(":")) { ast.typesUsed.add(qualified("a type")); ds = dims(); }
+            if (let && accept(":")) {
+                Token type = qualified("a type");
+                ast.typesUsed.add(type);
+                d.letTypes.put(name.text(), type);
+                ds = dims();
+            }
             expect("=");
             (let ? d.lets : d.results).add(new Ast.Let(name, expr(), ds));
             expect(";");
@@ -498,6 +514,12 @@ final class Parser {
     private Ast.Expr primary() {
         Token t = cur();
         if (t.kind() == Token.Kind.NUMBER) { next(); return new Ast.Num(t, Double.parseDouble(t.text())); }
+        if (t.kind() == Token.Kind.STRING) {
+            if (expressionOnly) throw fail("strings cannot be used here");
+            if (!ast.modern) throw fail("strings need the new syntax");
+            return new Ast.Str(next(), unquote(t));
+        }
+        if ((t.is("true") || t.is("false")) && (ast.modern || expressionOnly)) { next(); return new Ast.Bool(t, t.is("true")); }
         if (accept("(")) { Ast.Expr e = expr(); expect(")"); return e; }
         if (t.isSym("[")) return array();
         if (isLambda(t)) return fn();
@@ -533,6 +555,24 @@ final class Parser {
         } while (cur().kind() == Token.Kind.IDENT);
         if (!accept(".")) throw fail("expected '.' after the parameters of a lambda, as in \\x. x * x, but found " + shown());
         return new Ast.Fn(at, ps, expr());
+    }
+
+    /** The text between the quotes, with \" \\ \n and \t turned into the characters they stand for. */
+    private String unquote(Token t) {
+        String q = t.text();
+        StringBuilder b = new StringBuilder();
+        for (int i = 1; i < q.length() - 1; i++) {
+            char c = q.charAt(i);
+            if (c != '\\') { b.append(c); continue; }
+            char d = q.charAt(++i);
+            switch (d) {
+                case 'n' -> b.append('\n');
+                case 't' -> b.append('\t');
+                case '"', '\\' -> b.append(d);
+                default -> diags.add(Diag.error(t, "unknown escape '\\" + d + "' in a string; use \\n, \\t, \\\" or \\\\"));
+            }
+        }
+        return b.toString();
     }
 
     /** Arrays belong to the new syntax. Returns the '[' or 'for' token, already read. */

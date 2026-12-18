@@ -7,6 +7,10 @@ import java.util.List;
 final class Ast {
     interface Expr { Token at(); }
     record Num(Token at, double value) implements Expr {}
+    /** "text", already unescaped. Types turns it into the number of the string in a table. */
+    record Str(Token at, String value) implements Expr {}
+    /** true or false */
+    record Bool(Token at, boolean value) implements Expr {}
     record Var(Token at, String name) implements Expr {}
     record Call(Token at, String name, List<Expr> args) implements Expr {}
     record Unary(Token at, String op, Expr arg) implements Expr {}
@@ -32,12 +36,19 @@ final class Ast {
     /** params is null when the body is a plain expression instead of "(a,b) => ...". */
     record Lambda(List<Token> params, Expr body) {}
     /** inputs is null in the old syntax. */
-    record Func(Token name, Lambda lambda, List<Input> inputs) {
-        Func(Token name, Lambda lambda) { this(name, lambda, null); }
+    /** result is the type of the output, or null in the old syntax. */
+    record Func(Token name, Lambda lambda, List<Input> inputs, Token result) {
+        Func(Token name, Lambda lambda) { this(name, lambda, null, null); }
+        Func(Token name, Lambda lambda, List<Input> inputs) { this(name, lambda, inputs, null); }
     }
-    /** dims holds the sizes of an array, as in Num[2][3]; it is empty for one number. */
-    record Input(Token name, double initial, boolean hasDefault, List<Expr> dims) {
-        Input(Token name, double initial, boolean hasDefault) { this(name, initial, hasDefault, List.of()); }
+    /**
+     * dims holds the sizes of an array, as in Num[2][3]; it is empty for one number.
+     * type is the type as written (null in the old syntax); text is the default of a String input.
+     */
+    record Input(Token name, double initial, boolean hasDefault, List<Expr> dims, Token type, String text) {
+        Input(Token name, double initial, boolean hasDefault) { this(name, initial, hasDefault, List.of(), null, null); }
+        Input(Token name, double initial, boolean hasDefault, List<Expr> dims) { this(name, initial, hasDefault, dims, null, null); }
+        Input named(Token n) { return new Input(n, initial, hasDefault, List.of(), type, text); }
     }
     /** dims is null when the let gives no type. */
     record Let(Token name, Expr value, List<Expr> dims) {
@@ -48,6 +59,8 @@ final class Ast {
         final Token name;
         Lambda lambda;
         List<Expr> dims = List.of();
+        /** The type as written, or null. */
+        Token type;
         Output(Token name) { this.name = name; }
     }
     static final class NodeDecl {
@@ -64,6 +77,10 @@ final class Ast {
         final List<Token> outputs = new ArrayList<>();
         /** Output name -> array sizes, for outputs that are arrays. */
         final java.util.Map<String, List<Expr>> outputDims = new java.util.HashMap<>();
+        /** Output name -> its type as written. Outputs NetOps makes may have none. */
+        final java.util.Map<String, Token> outputTypes = new java.util.HashMap<>();
+        /** Let name -> its type, for lets written "let x: String = ...". */
+        final java.util.Map<String, Token> letTypes = new java.util.HashMap<>();
         final List<Let> lets = new ArrayList<>();
         final List<Let> results = new ArrayList<>();
         /** label may be null. */

@@ -33,6 +33,11 @@ public final class Lexer {
                 int e = src.indexOf("*/", pos + 2);
                 if (e < 0) add(Token.Kind.BAD, src.length());
                 else add(Token.Kind.COMMENT, e + 2);
+            } else if (c == '"') {
+                int e = pos + 1;
+                while (e < src.length() && at(e) != '"' && at(e) != '\n') e += at(e) == '\\' && at(e + 1) != '\n' ? 2 : 1;
+                if (at(e) == '"') add(Token.Kind.STRING, e + 1);
+                else add(Token.Kind.BAD, Math.min(e, src.length()));     // never closed on its line
             } else if (c == 'λ') {
                 add(Token.Kind.SYMBOL, pos + 1);       // the same as a backslash: λx. x * x
             } else if (Character.isLetter(c) || c == '_') {
