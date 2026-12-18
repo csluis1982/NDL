@@ -107,14 +107,25 @@ final class NetOps {
             if (!text(da).equals(text(db)))
                 throw new Mistake(at, "output '" + o + "' is " + shape(da) + " in '" + a.name.text() + "' but " + shape(db)
                         + " in '" + b.name.text() + "'");
+            Network.Type ta = kind(a, o), tb = kind(b, o);
+            if (ta != tb && (ta == Network.Type.STR || tb == Network.Type.STR))
+                throw new Mistake(at, "output '" + o + "' is " + ta.said + " in '" + a.name.text() + "' but " + tb.said + " in '" + b.name.text() + "'");
             Ast.Expr eq = new Ast.Binary(at, "==", member(x, o, at), member(y, o, at));
             if (!da.isEmpty()) eq = new Ast.Call(at, "min", List.of(eq));      // every element equal
             same = same == null ? eq : new Ast.Binary(at, "&&", same, eq);
             String name = "diff_" + o;
             d.outputs.add(tok(at, name));
             if (!da.isEmpty()) d.outputDims.put(name, da);
-            diffs.add(new Ast.Let(tok(at, name), new Ast.Binary(at, "-", member(x, o, at), member(y, o, at))));
+            Ast.Expr diff = new Ast.Binary(at, "-", member(x, o, at), member(y, o, at));
+            if (ta == Network.Type.STR) {      // two texts: nothing when equal, otherwise both
+                if (!da.isEmpty()) throw new Mistake(at, "compare cannot yet compare arrays of Strings ('" + o + "')");
+                diff = new Ast.Cond(at, eq, new Ast.Str(at, ""),
+                        new Ast.Binary(at, "+", new Ast.Binary(at, "+", member(x, o, at), new Ast.Str(at, " / ")), member(y, o, at)));
+                d.outputTypes.put(name, a.outputTypes.get(o));
+            }
+            diffs.add(new Ast.Let(tok(at, name), diff));
         }
+        d.outputTypes.put("same", tok(at, "Bool"));
         d.results.add(new Ast.Let(tok(at, "same"), same));
         d.results.addAll(diffs);
     }
@@ -135,6 +146,7 @@ final class NetOps {
                 String name = has(other, o.text())
                         ? (sameNet ? (side == 0 ? "x_" : "y_") : n.name.text() + "_") + o.text() : o.text();
                 d.outputs.add(tok(at, name));
+                if (n.outputTypes.containsKey(o.text())) d.outputTypes.put(name, n.outputTypes.get(o.text()));
                 List<Ast.Expr> ds = dims(n, o.text());
                 if (!ds.isEmpty()) d.outputDims.put(name, ds);
                 d.results.add(new Ast.Let(tok(at, name), member(side == 0 ? x : y, o.text(), at)));
@@ -152,12 +164,15 @@ final class NetOps {
                 if (!text(first.dims()).equals(text(i.dims())))
                     throw new Mistake(op.op(), "input '" + i.name().text() + "' is " + shape(first.dims()) + " in '" + a.name.text()
                             + "' but " + shape(i.dims()) + " in '" + b.name.text() + "', so they cannot share it");
+                if (kind(first) != kind(i))
+                    throw new Mistake(op.op(), "input '" + i.name().text() + "' is " + kind(first).said + " in '" + a.name.text()
+                            + "' but " + kind(i).said + " in '" + b.name.text() + "', so they cannot share it");
                 if (first.hasDefault() && i.hasDefault() && first.initial() != i.initial())
                     diags.add(Diag.warn(op.op(), "input '" + i.name().text() + "' starts at " + num(first.initial()) + " in '"
                             + a.name.text() + "' but at " + num(i.initial()) + " in '" + b.name.text() + "'; both get "
                             + num(first.initial())));
             }
-        for (Ast.Input i : seen.values()) d.inputs.add(new Ast.Input(tok(op.name(), i.name().text()), i.initial(), i.hasDefault(), i.dims()));
+        for (Ast.Input i : seen.values()) d.inputs.add(new Ast.Input(tok(op.name(), i.name().text()), i.initial(), i.hasDefault(), i.dims(), i.type(), i.text()));
     }
 
     /** let x = A(p: p, q: q); */
@@ -204,8 +219,10 @@ final class NetOps {
         }
         for (Ast.Input i : n.inputs) if (needed.contains(i.name().text())) d.inputs.add(i);
         for (Ast.Let l : n.lets) if (needed.contains(l.name().text())) d.lets.add(l);
+        n.letTypes.forEach((k, v) -> { if (needed.contains(k)) d.letTypes.put(k, v); });
         for (Token o : n.outputs) if (keep.contains(o.text())) {
             d.outputs.add(o);
+            if (n.outputTypes.containsKey(o.text())) d.outputTypes.put(o.text(), n.outputTypes.get(o.text()));
             if (n.outputDims.containsKey(o.text())) d.outputDims.put(o.text(), n.outputDims.get(o.text()));
         }
         for (Ast.Let r : n.results) if (keep.contains(r.name().text())) d.results.add(r);
@@ -228,6 +245,16 @@ final class NetOps {
     }
 
     // ---- small helpers ----
+    private Network.Type kind(Ast.NetDecl n, String output) {
+        Network.Type t = Types.resolve(ast, n.outputTypes.get(output));
+        return t == null ? Network.Type.NUM : t;
+    }
+
+    private Network.Type kind(Ast.Input i) {
+        Network.Type t = Types.resolve(ast, i.type());
+        return t == null ? Network.Type.NUM : t;
+    }
+
     private static boolean has(Ast.NetDecl n, String output) {
         return n.outputs.stream().anyMatch(o -> o.text().equals(output));
     }

@@ -253,7 +253,7 @@ public final class Tests {
         badArr("o = Scale(v: [1, 2], k: 1).w[0];", "is an array[3] but gets an array[2]");
         badArr("o = Scale(v: [1, 2, 3], k: 1).w[0];", "name the node with let first");
         badArr("let c: Num[3] = [1, 2]; o = c[0];", "is an array[3] but gets an array[2]");
-        badArr("o = len(p);", "needs an array");
+        badArr("o = len(p);", "len needs a String or an array");
         badArr("o = dot([1], [1, 2]);", "same size");
         badArr("o = [1, 2][Add(x: 1)];", "must be a let first");
         fails("net N(p: Float) -> (o: Float) { o = 1; } const C = p;", "known before");
@@ -452,6 +452,71 @@ public final class Tests {
         Files.delete(dir);
     }
 
+    /** The text of the first row of results, as the command line prints it. */
+    private static String row(String src, Map<String, String> in, int steps) {
+        Network n = net(src);
+        Simulation s = new Simulation(n, 1);
+        in.forEach(s::setInput);
+        for (int i = 0; i < steps; i++) s.step();
+        StringBuilder b = new StringBuilder();
+        for (var o : n.terminals) b.append(b.length() == 0 ? "" : "|").append(s.show(o));
+        return b.toString();
+    }
+
+    private static void types() throws Exception {
+        String src = Files.readString(Path.of("examples/traffic.ndl"));
+        is("traffic.ndl has no warnings", Compiler.check(src).diags().toString(), "[]");
+        Network tr = net(src);
+        is("traffic light", row(src, Map.of("walker", "true", "street", "Elm Road"), 7),
+                "red|false|(r)( )( )|WALK|ggggyyr|Elm Road  | stop after 7 steps");
+        same(tr, 12);
+        sameC(tr, 12);
+
+        String T = "type Num = Float; ";
+        is("join and length", row(T + "net A(s: String = \"ab\") -> (o: String, n: Num) { o = s + \"-\" + s; n = len(s + \"é\"); }", Map.of(), 1), "ab-ab|3.0");
+        is("a String input from outside", row(T + "net A(s: String = \"ab\") -> (o: String) { o = \"<\" + s + \">\"; }", Map.of("s", "x y"), 1), "<x y>");
+        is("Bool input and output", row(T + "net A(b: Bool = false, x: Num = 3) -> (o: Bool, p: Bool, q: Num) { o = !b; p = x; q = b + 1; }", Map.of("b", "true"), 1), "false|true|2.0");
+        is("compare Strings", row(T + "net A(x: Num = 1) -> (a: Bool, b: Bool, c: Bool, d: Bool) { a = \"a\" < \"b\"; b = \"b\" <= \"a\"; c = \"x\" == \"x\"; d = \"x\" != \"x\" + \"\"; }", Map.of(), 1), "true|false|true|false");
+        is("str and num", row(T + "net A(x: Num = 2.5) -> (a: String, b: String, c: Num, d: Num) { a = str(x) + str(3) + str(true); b = str(1 / 0); c = num(\" 12e1 \") + 1; d = num(\"1x\"); }", Map.of(), 1), "2.53true|Infinity|121.0|NaN");
+        is("sub and find", row(T + "net A(x: Num = 1) -> (a: String, b: String, c: Num, d: Num, e: String) { a = sub(\"héllo\", 1, 3); b = sub(\"abc\", 2, 10); c = find(\"banana\", \"na\"); d = find(\"abc\", \"z\"); e = sub(\"abc\", -2, 2) + sub(\"abc\", 5, 1); }", Map.of(), 1), "éll|c|2.0|-1.0|ab");
+        is("escapes", row(T + "net A(x: Num = 1) -> (o: String, n: Num) { o = \"a\\tb\\\\\\\"\"; n = len(\"\\n\"); }", Map.of(), 1), "a\\tb\\\"|1.0");
+        is("a String that remembers", row(T + "net A(x: Num = 1) -> (o: String) { let s = s + \"ab\"; o = s; }", Map.of(), 3), "ababab");
+        is("String const and alias", row(T + "type Name = String; const HI = \"hi\"; node N(n: Name = \"yo\") -> (o: Name) { o = n + \"!\"; } net A(x: Num = 1) -> (o: Name) { o = N().o + N(n: HI).o; }", Map.of(), 1), "yo!hi!");
+        is("String func", row(T + "func twice(s: String) -> (r: String) { r = s + s; } net A(x: Num = 1) -> (o: String) { o = twice(twice(\"ab\")); }", Map.of(), 1), "abababab");
+        is("String array element", row(T + "net A(i: Num = 1) -> (o: String, n: Num) { let w = [\"a\", \"b\", \"c\"]; o = w[2] + w[i]; n = len(w); }", Map.of(), 1), "cb|3.0");
+        is("lambda on Strings", row(T + "wrap = \\l r s. l + s + r; br = wrap(\"[\", \"]\"); net A(x: Num = 1) -> (o: String) { o = br(\"x\"); }", Map.of(), 1), "[x]");
+        Network cmp = net(T + "net P(s: String = \"a\") -> (o: String) { o = s + s; } net Q(s: String = \"a\") -> (o: String) { o = s + \"a\"; } net C = compare(P, Q);");
+        is("compare Strings", row(T + "net P(s: String = \"a\") -> (o: String) { o = s + s; } net Q(s: String = \"a\") -> (o: String) { o = s + \"b\"; } net C = compare(P, Q);", Map.of(), 1), "false|aa / ab");
+        is("compare equal Strings", outs(cmp, Map.of(), 1).get("same"), 1.0);
+        same(net(T + "net A(s: String = \"ab\", b: Bool = true) -> (o: String, p: Bool, q: Num) { let h = sub(h + s, 0, 7); o = h + str(len(h)) + str(b); p = h < \"abab\"; q = find(h, \"ba\"); }"), 5);
+        sameC(net(T + "net A(s: String = \"ab\", b: Bool = true) -> (o: String, p: Bool, q: Num) { let h = sub(h + s, 0, 7); o = h + str(len(h)) + str(b) + str(0.1 * 3) + \"\\t\" + \"é\"; p = h < \"abab\"; q = find(h, \"ba\") + num(\" 2.5\"); }"), 5);
+
+        String S = T + "node Show(s: String) -> (o: String) { o = s; } ";
+        fails(S + "net A(x: Num = 2) -> (o: String) { o = \"n=\" + x; }", "a String and a number cannot be added; turn the number into text with str(...)");
+        fails(S + "net A(x: Num = 2) -> (o: String) { o = x; }", "output 'o' is a String but gets a number");
+        fails(S + "net A(x: Num = 2) -> (o: Num) { o = \"a\"; }", "output 'o' is a number but gets a String; read a number from text with num(...)");
+        fails(S + "net A(x: Num = 2) -> (o: Num) { o = \"a\" * x; }", "'*' works on numbers, not on Strings");
+        fails(S + "net A(x: Num = 2) -> (o: Bool) { o = \"a\" < x; }", "a String can only be compared with a String");
+        fails(S + "net A(x: Num = 2) -> (o: Num) { o = sin(\"a\") + x; }", "'sin' takes numbers, not a String");
+        fails(S + "net A(x: Num = 2) -> (o: String) { o = x > 1 ? \"big\" : 0; }", "the two sides of ? : must both be Strings, or neither");
+        fails(S + "net A(x: Num = 2) -> (o: String) { o = Show(s: x).o; }", "input 's' is a String but gets a number");
+        fails(S + "net A(s: String = \"a\") -> (o: Bool) { o = s && true; }", "a String is not true or false");
+        fails(S + "net A(s: String = \"a\") -> (o: Bool) { o = !s; }", "a String is not true or false");
+        fails(S + "net A(x: Num = 2) -> (o: Num) { o = len(x); }", "len needs a String or an array, but gets a number");
+        fails(S + "net A(x: Num = 2) -> (o: String) { o = sub(\"abc\", \"1\", x); }", "value 2 of 'sub' must be a number, not a String");
+        fails(S + "func f(a: String) -> (r: Num) { r = len(a); } net A(x: Num = 1) -> (o: Num) { o = f(x); }", "value 1 of 'f' is a String but gets a number");
+        fails(S + "func f(a: Num) -> (r: String) { r = a; } net A(x: Num = 1) -> (o: String) { o = f(x); }", "the result of func 'f' is a String but gets a number");
+        fails(S + "net A(x: Num = 1) -> (o: Num) { let u: String = x; o = len(u); }", "'u' is a String but gets a number");
+        fails(S + "net A(s: String = \"abc) -> (o: Bool) { o = true; }", "this string is never closed with \" on its line");
+        fails(S + "net A(s: String = \"a\\q\") -> (o: Bool) { o = true; }", "unknown escape '\\q' in a string");
+        fails(T + "net A(s: Text) -> (o: Bool) { o = true; }", "unknown type 'Text'; the basic types are Float, Bool and String");
+        fails(T + "net P(s: String = \"a\") -> (o: String) { o = s; } net Q(s: Num = 1) -> (o: Num) { o = s; } net C = merge(P, Q);", "input 's' is a String in 'P' but a number in 'Q'");
+        fails(T + "net P(s: Num = 1) -> (o: String) { o = str(s); } net Q(s: Num = 1) -> (o: Num) { o = s; } net C = compare(P, Q);", "output 'o' is a String in 'P' but a number in 'Q'");
+        fails("node A { out: y = \"a\"; } NET { A -> END }", "strings need the new syntax");
+        List<Diag> ds = new ArrayList<>();
+        is("no strings in a simulator input", Parser.parseExpr("\"a\"", ds) == null && ds.get(0).message().contains("strings cannot be used here"), true);
+    }
+
     private static void netOps() throws Exception {
         String nets = Files.readString(Path.of("examples/nets.ndl"));
         is("nets.ndl has no warnings", Compiler.check(nets).diags().toString(), "[]");
@@ -520,7 +585,9 @@ public final class Tests {
             ok = cells.length == n.terminals.size() + 1 && Double.parseDouble(cells[0]) == s.time();
             s.step();
             for (int j = 0; ok && j < n.terminals.size(); j++) {
-                double c = Double.parseDouble(cells[j + 1]), w = s.value(n.terminals.get(j).slot());
+                Network.Terminal o = n.terminals.get(j);
+                if (o.type() != Network.Type.NUM) { ok = cells[j + 1].equals(s.show(o)); continue; }
+                double c = Double.parseDouble(cells[j + 1]), w = s.value(o.slot());
                 ok = Double.compare(c, w) == 0 || Math.abs(c - w) <= 1e-12 * Math.max(1, Math.abs(w));
             }
         }
@@ -548,7 +615,7 @@ public final class Tests {
         for (int i = 0; i < steps; i++) {
             want.append(s.time());
             s.step();
-            for (var o : n.terminals) want.append('\t').append(s.value(o.slot()));
+            for (var o : n.terminals) want.append('\t').append(s.show(o));
             want.append(System.lineSeparator());
         }
         is("jar equals simulator", got, want.toString());
@@ -610,6 +677,7 @@ public final class Tests {
         modules();
         lambdacTerminal();
         lambdas();
+        types();
         System.out.println(count - bad + " of " + count + " checks passed");
         System.exit(bad == 0 ? 0 : 1);
     }

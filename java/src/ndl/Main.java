@@ -75,7 +75,7 @@ public final class Main {
             double t = s.time();
             s.step();
             StringBuilder row = new StringBuilder().append(t);
-            for (Network.Terminal o : net.terminals) row.append('\t').append(s.value(o.slot()));
+            for (Network.Terminal o : net.terminals) row.append('\t').append(s.show(o));
             System.out.println(row);
         }
     }

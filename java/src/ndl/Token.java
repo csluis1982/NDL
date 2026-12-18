@@ -1,7 +1,7 @@
 package ndl;
 
 public record Token(Kind kind, String text, int line, int col, int start, int end) {
-    public enum Kind { IDENT, NUMBER, SYMBOL, COMMENT, BAD, EOF }
+    public enum Kind { IDENT, NUMBER, STRING, SYMBOL, COMMENT, BAD, EOF }
 
     /** Keywords ignore case: the existing NDL files use both "Node" and "node". */
     boolean isWord(String word) { return kind == Kind.IDENT && text.equalsIgnoreCase(word); }

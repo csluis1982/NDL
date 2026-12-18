@@ -238,7 +238,7 @@ final class Lambdas {
     private Val norm(Ast.Expr e, Scope s) {
         if (++work > WORK) throw stop(e.at(), "the lambdas take too long to expand (over " + WORK + " steps); "
                 + "a lambda is copied in at every call, so calls inside calls multiply");
-        if (e instanceof Ast.Num) return new Code(e);
+        if (e instanceof Ast.Num || e instanceof Ast.Str || e instanceof Ast.Bool) return new Code(e);
         if (e instanceof Ast.Var v) {
             Val b = s.lookup(v.name());
             return b != null ? named(b, v.name()) : new Code(v);
@@ -360,6 +360,7 @@ final class Lambdas {
     /** The value of e if it uses only numbers, consts, PI and built-ins; otherwise null. */
     private Double known(Ast.Expr e) {
         if (e instanceof Ast.Num n) return n.value();
+        if (e instanceof Ast.Bool b) return b.value() ? 1.0 : 0.0;
         if (e instanceof Ast.Var v) return v.name().equals("PI") ? (Double) Math.PI : consts.get(v.name());
         if (e instanceof Ast.Unary u) {
             Double a = known(u.arg());
@@ -369,7 +370,8 @@ final class Lambdas {
             Double t = known(c.test());
             return t == null ? null : known(t != 0 ? c.yes() : c.no());
         }
-        if (e instanceof Ast.Call c && Builtins.has(c.name()) && Builtins.ALL.get(c.name()).arity() == c.args().size()) {
+        if (e instanceof Ast.Call c && Builtins.has(c.name()) && Builtins.ALL.get(c.name()).apply() != null
+                && Builtins.ALL.get(c.name()).arity() == c.args().size()) {
             double[] as = new double[c.args().size()];
             for (int i = 0; i < as.length; i++) { Double a = known(c.args().get(i)); if (a == null) return null; as[i] = a; }
             return Builtins.ALL.get(c.name()).apply().applyAsDouble(as);

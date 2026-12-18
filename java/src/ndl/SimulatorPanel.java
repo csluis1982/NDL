@@ -89,7 +89,11 @@ final class SimulatorPanel extends JPanel {
         net = n;
         inputs.setRowCount(0);
         for (Network.External x : n.externals())
-            inputs.addRow(new Object[]{x.name(), typed.getOrDefault(x.name(), GraphPanel.fmt(x.in().value))});
+            inputs.addRow(new Object[]{x.name(), typed.getOrDefault(x.name(), switch (x.in().type()) {
+                case NUM -> GraphPanel.fmt(x.in().value);
+                case BOOL -> x.in().value != 0 ? "true" : "false";
+                case STR -> x.in().text == null ? "" : x.in().text;
+            })});
         graph.setNetwork(n);
         restart();
     }
@@ -141,7 +145,12 @@ final class SimulatorPanel extends JPanel {
         enableButtons();
     }
 
-    private record Frame(double[] values, List<double[]> rows, long steps, double time) {}
+    private record Frame(Simulation sim, double[] values, List<double[]> rows, long steps, double time) {}
+
+    /** A value as the panel shows it: a short number, true or false, or the text of a String. */
+    private static String text(Simulation s, Network.Type type, double v) {
+        return type == Network.Type.NUM ? GraphPanel.fmt(v) : s.show(type, v);
+    }
 
     private void start(boolean once) {
         if (inputTable.isEditing()) inputTable.getCellEditor().stopCellEditing();
@@ -163,11 +172,14 @@ final class SimulatorPanel extends JPanel {
                         s.step();
                         double[] row = new double[s.net.terminals.size() + 1];
                         row[0] = time;
-                        for (int k = 1; k < row.length; k++) row[k] = s.value(s.net.terminals.get(k - 1).slot());
+                        for (int k = 1; k < row.length; k++) {
+                            Network.Terminal o = s.net.terminals.get(k - 1);
+                            row[k] = o.type() == Network.Type.STR ? Double.NaN : s.value(o.slot());   // text is not plotted
+                        }
                         rows.add(row);
                         if (rows.size() > 5000) rows.remove(0);
                     }
-                    pending.set(new Frame(s.snapshot(), rows, s.steps(), s.time() - s.dt));
+                    pending.set(new Frame(s, s.snapshot(), rows, s.steps(), s.time() - s.dt));
                     SwingUtilities.invokeAndWait(() -> { Frame f = pending.getAndSet(null); if (f != null && id == run) show(f); });
                     if (!once) Thread.sleep(33);
                 } while (!once);
@@ -196,13 +208,14 @@ final class SimulatorPanel extends JPanel {
     private Thread last;
 
     private void show(Frame f) {
-        graph.setValues(f.values);
+        Network.Type[] types = net.types();
+        graph.setValues(f.values, k -> text(f.sim, types[k], f.values[k]));
         plot.add(f.rows);
         int r = 0;
-        for (Network.Terminal o : net.terminals) signals.setValueAt(GraphPanel.fmt(f.values[o.slot()]), r++, 1);
-        for (Network.Node n : net.nodes) for (Network.Out o : n.outputs) signals.setValueAt(GraphPanel.fmt(f.values[o.slot]), r++, 1);
+        for (Network.Terminal o : net.terminals) signals.setValueAt(text(f.sim, o.type(), f.values[o.slot()]), r++, 1);
+        for (Network.Node n : net.nodes) for (Network.Out o : n.outputs) signals.setValueAt(text(f.sim, o.type, f.values[o.slot]), r++, 1);
         boolean odd = false;
-        for (double v : f.values) odd |= !Double.isFinite(v);
+        for (int k = 0; k < f.values.length; k++) odd |= types[k] == Network.Type.NUM && !Double.isFinite(f.values[k]);
         status.setText("Step " + f.steps + "   t = " + GraphPanel.fmt(f.time) + (odd ? "   Warning: a value is infinite or not a number" : ""));
     }
 }

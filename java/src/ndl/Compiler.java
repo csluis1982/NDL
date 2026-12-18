@@ -62,7 +62,16 @@ public final class Compiler {
         s.append("    static final double[] v = new double[").append(net.slots).append("];\n");
         s.append("    static double t, dt = 0.001;\n");
         s.append("    static final String[] inNames = {").append(join(ext.stream().map(e -> quote(e.name())).toList())).append("};\n");
-        s.append("    static final double[] in = {").append(join(ext.stream().map(e -> num(e.in().value)).toList())).append("};\n\n");
+        s.append("    static final double[] in = {").append(join(ext.stream().map(e -> num(e.in().value)).toList())).append("};\n");
+        s.append("    /** 0 a number, 1 a Bool, 2 a String. */\n");
+        s.append("    static final int[] inTypes = {").append(join(ext.stream().map(e -> "" + e.in().type().ordinal()).toList())).append("};\n\n");
+        if (text(net)) {
+            s.append("    static final java.util.ArrayList<String> S = new java.util.ArrayList<>(java.util.List.of(")
+             .append(join(net.strings.stream().map(Compiler::javaString).toList())).append("));\n");
+            s.append(RUNTIME);
+        } else {
+            s.append("    static double text(String s) { return 0; }   // no Strings in this program\n\n");
+        }
 
         Map<String, String> funcNames = new HashMap<>();
         for (Network.Func f : net.funcs.values()) funcNames.put(f.name(), "f_" + f.name().replace('.', '$'));
@@ -97,7 +106,11 @@ public final class Compiler {
         s.append("    }\n\n    static void run(int steps) {\n        System.out.println(")
          .append(quote("t" + String.join("", net.terminals.stream().map(o -> "\t" + o.label()).toList())))
          .append(");\n        for (int k = 0; k < steps; k++) {\n            t = k * dt;\n            step();\n            System.out.println(t");
-        for (Network.Terminal o : net.terminals) s.append(" + \"\\t\" + v[").append(o.slot()).append("]");
+        for (Network.Terminal o : net.terminals) s.append(" + \"\\t\" + ").append(switch (o.type()) {
+            case NUM -> "v[" + o.slot() + "]";
+            case BOOL -> "(v[" + o.slot() + "] != 0 ? \"true\" : \"false\")";
+            case STR -> "esc(get(v[" + o.slot() + "]))";
+        });
         s.append(" + \"\");\n        }\n    }\n").append(MAIN).append("}\n");
         return s.toString();
     }
@@ -122,7 +135,9 @@ public final class Compiler {
                             int eq = args[i].indexOf('=');
                             int k = eq < 0 ? -1 : java.util.Arrays.asList(inNames).indexOf(args[i].substring(0, eq));
                             if (k < 0) usage("Unknown option or input: " + args[i]);
-                            in[k] = Double.parseDouble(args[i].substring(eq + 1));
+                            String x = args[i].substring(eq + 1);
+                            in[k] = inTypes[k] == 2 ? text(x) : inTypes[k] == 1 && (x.equals("true") || x.equals("false"))
+                                    ? (x.equals("true") ? 1 : 0) : Double.parseDouble(x);
                         }
                     }
                 } catch (NumberFormatException e) { usage("Not a number: " + e.getMessage()); }
@@ -151,6 +166,7 @@ public final class Compiler {
         if (e instanceof Ast.Call c) {
             List<String> args = c.args().stream().map(a -> java(a, scope, net)).toList();
             if (net.funcs.containsKey(c.name())) return "f_" + c.name().replace('.', '$') + "(" + join(args) + ")";
+            if (c.name().startsWith("$")) return c.name().substring(1) + "(" + join(args) + ")";
             return String.format(Builtins.ALL.get(c.name()).template(), args.toArray());
         }
         if (e instanceof Ast.Unary u) {
@@ -168,6 +184,70 @@ public final class Compiler {
             default -> "(" + l + " " + b.op() + " " + r + " ? 1.0 : 0.0)";
         };
     }
+
+    /** True when the program has Strings, so the output needs the string table. */
+    static boolean text(Network net) {
+        if (net.strings.size() > 1) return true;
+        for (Network.Node n : net.nodes) {
+            for (Network.Out o : n.outputs) if (o.type == Network.Type.STR) return true;
+            for (Network.In i : n.inputs) if (i.type() == Network.Type.STR) return true;
+        }
+        return false;
+    }
+
+    /** A Java string literal; characters outside ASCII are written as escapes, so the encoding never matters. */
+    static String javaString(String s) {
+        StringBuilder q = new StringBuilder("\"");
+        for (char c : s.toCharArray()) {
+            if (c == '"' || c == '\\') q.append('\\').append(c);
+            else if (c >= 32 && c < 127) q.append(c);
+            else if (c < 32) q.append(String.format("\\%03o", (int) c));     // octal, since a u-escape of a line break would end the line
+            else q.append(String.format("\\u%04x", (int) c));
+        }
+        return q.append('"').toString();
+    }
+
+    /** The same rules as Strings, for the program on its own. */
+    private static final String RUNTIME = """
+                static final java.util.HashMap<String, Integer> ids = new java.util.HashMap<>();
+                static { for (int i = 0; i < S.size(); i++) ids.put(S.get(i), i); }
+                static double text(String s) {
+                    Integer k = ids.get(s);
+                    if (k == null) { k = S.size(); S.add(s); ids.put(s, k); }
+                    return k;
+                }
+                static String get(double x) { int k = (int) x; return k == x && k >= 0 && k < S.size() ? S.get(k) : ""; }
+                static String esc(String s) { return s.replace("\\t", "\\\\t").replace("\\n", "\\\\n").replace("\\r", "\\\\r"); }
+                static double cat(double a, double b) { return text(get(a) + get(b)); }
+                static double cmp(double a, double b) {
+                    int[] x = get(a).codePoints().toArray(), y = get(b).codePoints().toArray();
+                    for (int i = 0; i < Math.min(x.length, y.length); i++) if (x[i] != y[i]) return x[i] < y[i] ? -1 : 1;
+                    return Integer.compare(x.length, y.length);
+                }
+                static double len(double s) { String t = get(s); return t.codePointCount(0, t.length()); }
+                static double sub(double s, double i, double n) {
+                    int[] c = get(s).codePoints().toArray();
+                    double from = Math.max(0, Math.floor(i)), count = Math.floor(n);
+                    if (!(from < c.length) || !(count > 0)) return 0;
+                    int end = (int) Math.min(c.length, from + count);
+                    return text(new String(c, (int) from, end - (int) from));
+                }
+                static double find(double s, double t) {
+                    String a = get(s);
+                    int k = a.indexOf(get(t));
+                    return k < 0 ? -1 : a.codePointCount(0, k);
+                }
+                static double str(double x) {
+                    String s = Double.toString(x);
+                    return text(s.endsWith(".0") ? s.substring(0, s.length() - 2) : s);
+                }
+                static double strb(double x) { return text(x != 0 ? "true" : "false"); }
+                static double num(double s) {
+                    String t = get(s).strip();
+                    return t.matches("[+-]?([0-9]+\\\\.?[0-9]*|\\\\.[0-9]+)([eE][+-]?[0-9]+)?") ? Double.parseDouble(t) : Double.NaN;
+                }
+
+            """;
 
     private static String num(double d) {
         return Double.isNaN(d) ? "Double.NaN" : d == Double.POSITIVE_INFINITY ? "Double.POSITIVE_INFINITY"

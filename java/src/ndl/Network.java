@@ -13,12 +13,25 @@ import java.util.Map;
 public final class Network {
     public enum Source { WIRE, CONSTANT, EXTERNAL, TIME, DT }
 
+    /** What a value is. A Bool is 1 or 0; a String is the number of its text in the string table. */
+    public enum Type {
+        NUM("a number"), BOOL("a Bool"), STR("a String");
+        final String said;
+        Type(String said) { this.said = said; }
+    }
+
     public static final class In {
         public final String name;
         public Source source = Source.EXTERNAL;
         public int slot = -1;
         public double value;
+        /** The type it was declared with, or null; text is the default of a String input. */
+        Type want;
+        String text;
+        /** Where the wire into it was written, for messages. */
+        Token at;
         In(String name, double value) { this.name = name; this.value = value; }
+        public Type type() { return want == null ? Type.NUM : want; }
     }
 
     public static final class Out {
@@ -26,6 +39,8 @@ public final class Network {
         public final int slot;
         Ast.Expr body;
         Map<String, Integer> scope;
+        /** want is the type it was declared with, or null; type is what Types worked out. */
+        Type want, type = Type.NUM;
         Out(String name, int slot) { this.name = name; this.slot = slot; }
     }
 
@@ -47,7 +62,9 @@ public final class Network {
 
     /** to is null when the wire leaves the network. */
     public record Wire(Node from, Node to, String label, int slot, boolean delayed) {}
-    public record Terminal(String label, int slot) {}
+    public record Terminal(String label, int slot, Type type) {
+        public Terminal(String label, int slot) { this(label, slot, Type.NUM); }
+    }
     /** A value the user can choose, named Node.input. */
     public record External(Node node, In in) {
         public String name() { return node.entry ? node.name : node.name + "." + in.name; }
@@ -60,6 +77,18 @@ public final class Network {
     public final List<Terminal> terminals = new ArrayList<>();
     final Map<String, Func> funcs = new LinkedHashMap<>();
     int slots;
+    /** The strings written in the program; a string's number is its place here. "" is always 0. */
+    public final List<String> strings = new ArrayList<>(List.of(""));
+    /** Where each terminal's line was written, by its place in terminals; for messages. */
+    final Map<Integer, Token> terminalAt = new java.util.HashMap<>();
+
+    /** The type of every slot. */
+    public Type[] types() {
+        Type[] t = new Type[slots];
+        java.util.Arrays.fill(t, Type.NUM);
+        for (Node n : nodes) for (Out o : n.outputs) t[o.slot] = o.type;
+        return t;
+    }
 
     public List<External> externals() {
         List<External> xs = new ArrayList<>();

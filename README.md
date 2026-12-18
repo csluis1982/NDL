@@ -58,7 +58,10 @@ See `examples/`. The smallest program:
         out = sum;
     }
 
-- **type** gives `Float` another name. `Float` is the only basic type.
+- **type** gives a basic type another name. The basic types are `Float`, `Bool` (`true`, `false`; it mixes with
+  numbers as 1 and 0) and `String` (`"text"`; join with `+`, compare with `==` and `<`, and use `len`, `sub(s, i, n)`,
+  `find(s, t)`, `str(x)` and `num(s)`). Strings never mix with numbers: write `"n=" + str(n)`. They travel on wires
+  like numbers and work in the simulator, the jar and C. See `examples/traffic.ndl`.
 - **node** is a kind of part. Each use makes a new copy, so one node can be used many times.
 - **func** looks like a node with one output. Formulas call it by position, as in `f(1, 2)`, and it may call itself.
 - **lambda** is an abstract function: `square = \x. x * x;` at the top of a file, or `let f = \y. y + p;` in a net
