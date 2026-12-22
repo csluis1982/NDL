@@ -1,0 +1,47 @@
+// A random number generator of the highest quality, as a module.
+//
+//   import Random;
+//   let rand = Random.Ran(seed: 17);     // like  Ran rand(17);  in C++
+//   ... rand.int64 ... rand.doub ... rand.int32 ...
+//
+// It is the generator Ran of Numerical Recipes (3rd edition, section 7.1): three small
+// generators u, v and w, mixed together. Its period is about 3 * 10^57.
+//
+// Every Ran has its own u, v and w, and draws ONE new number per step. The three outputs are
+// three ways to read that same number, so for two independent numbers in a step use two Rans
+// with different seeds. Any seed will do except 4101842887655102017.
+module Random;
+
+const V0 = 4101842887655102017u;
+
+// One step of each small generator.
+func nextU(u: UInt) -> (r: UInt) { r = u * 2862933555777941757u + 7046029254386353087u; }
+func nextV(v: UInt) -> (r: UInt) { r = right(left(right(v, 17), 31), 8); }
+func nextW(w: UInt) -> (r: UInt) { r = 4294957665u * bitand(w, 0xffffffffu) + shr(w, 32); }
+
+func right(x: UInt, n: UInt) -> (r: UInt) { r = bitxor(x, shr(x, n)); }    // x ^= x >> n
+func left(x: UInt, n: UInt) -> (r: UInt) { r = bitxor(x, shl(x, n)); }     // x ^= x << n
+
+// The number that a state u, v, w stands for.
+func mix(u: UInt, v: UInt, w: UInt) -> (r: UInt) {
+    r = bitxor(left(right(left(u, 21), 35), 4) + v, w);
+}
+
+// What the constructor Ran(j) leaves in u, v and w. It calls int64 three times:
+//   u = j ^ v; int64();   v = u; int64();   w = v; int64();
+func seedU(j: UInt) -> (r: UInt) { r = nextU(nextU(nextU(bitxor(j, V0)))); }
+func seedV2(j: UInt) -> (r: UInt) { r = nextV(nextU(bitxor(j, V0))); }     // v after two calls
+func seedV(j: UInt) -> (r: UInt) { r = nextV(seedV2(j)); }
+func seedW(j: UInt) -> (r: UInt) { r = nextW(seedV2(j)); }
+
+net Ran(seed: UInt = 17) -> (int64: UInt, doub: Float, int32: UInt) {
+    let n: UInt = n + 1;             // 1 in the first step
+    let first = n == 1;
+    let u = nextU(first ? seedU(seed) : u);
+    let v = nextV(first ? seedV(seed) : v);
+    let w = nextW(first ? seedW(seed) : w);
+    let x = mix(u, v, w);
+    int64 = x;                                  // 0 to 18446744073709551615
+    doub = 5.42101086242752217E-20 * num(x);    // 0 to 1
+    int32 = bitand(x, 0xffffffffu);             // 0 to 4294967295
+}

@@ -227,10 +227,12 @@ final class Parser {
             boolean has = defaults && accept("=");
             double v = 1.0;
             String text = null;
-            if (has && cur().kind() == Token.Kind.STRING) { text = unquote(next()); v = 0; }
+            Long uint = null;
+            if (has && cur().kind() == Token.Kind.UINT) { uint = UInts.parse(next().text()); v = UInts.toFloat(UInts.box(uint)); }
+            else if (has && cur().kind() == Token.Kind.STRING) { text = unquote(next()); v = 0; }
             else if (has && (cur().is("true") || cur().is("false"))) v = next().is("true") ? 1 : 0;
             else if (has) v = number();
-            xs.add(new Ast.Input(name, v, has, ds, type, text));
+            xs.add(new Ast.Input(name, v, has, ds, type, text, uint));
         } while (accept(","));
         expect(")");
         return xs;
@@ -514,6 +516,11 @@ final class Parser {
     private Ast.Expr primary() {
         Token t = cur();
         if (t.kind() == Token.Kind.NUMBER) { next(); return new Ast.Num(t, Double.parseDouble(t.text())); }
+        if (t.kind() == Token.Kind.UINT) {
+            if (expressionOnly) throw fail("a UInt such as " + t.text() + " cannot be used here");
+            if (!ast.modern) throw fail("a UInt such as " + t.text() + " needs the new syntax");
+            return new Ast.UInt(next(), UInts.parse(t.text()));
+        }
         if (t.kind() == Token.Kind.STRING) {
             if (expressionOnly) throw fail("strings cannot be used here");
             if (!ast.modern) throw fail("strings need the new syntax");

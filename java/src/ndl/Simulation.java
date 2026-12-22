@@ -34,10 +34,14 @@ public final class Simulation {
         inputs.put(in, input(in.type(), formula));
     }
 
-    /** A String input takes its text as it is; a Bool also takes true and false. */
+    /** A String input takes its text as it is; a Bool also takes true and false; a UInt takes only a whole number, 17 or 0xff. */
     private Evaluator.Code input(Network.Type type, String text) {
         if (type == Network.Type.STR) { double id = eval.strings.id(text); return env -> id; }
         String t = text.strip();
+        if (type == Network.Type.UINT) {
+            try { double v = UInts.box(UInts.parse(t)); return env -> v; }
+            catch (NumberFormatException e) { throw new SimulationException("bad value '" + text + "': a UInt is a whole number from 0 to 18446744073709551615"); }
+        }
         if (type == Network.Type.BOOL && (t.equals("true") || t.equals("false"))) { double v = t.equals("true") ? 1 : 0; return env -> v; }
         return eval.input(text);
     }

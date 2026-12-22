@@ -1,0 +1,22 @@
+// Random numbers: two dice, and pi from darts. Uses the module Random.ndl.
+//   java -jar build/ndl.jar run examples/modules/dice.ndl --steps 1000 seed=17
+import Random;
+type Num = Float;
+
+net Dice(seed: UInt = 17) -> (raw: UInt, die1: Num, die2: Num, mean: Num, pi: Num) {
+    let rand = Random.Ran(seed: seed);
+    let other = Random.Ran(seed: seed + 1);      // its own numbers
+    raw = rand.int64;
+
+    die1 = num(rand.int64 % 6) + 1;              // 1 to 6
+    die2 = num(other.int64 % 6) + 1;
+
+    // The mean of rand.doub goes to 0.5.
+    let n = n + 1;
+    let total = total + rand.doub;
+    mean = total / n;
+
+    // A dart at a random place in a square lands in the circle with chance pi / 4.
+    let hits = hits + (rand.doub ^ 2 + other.doub ^ 2 < 1);
+    pi = 4 * hits / n;
+}

@@ -39,7 +39,7 @@ final class Evaluator {
 
     private void unknown(Ast.Expr e, List<Diag> ds) {
         if (e instanceof Ast.NodeCall || e instanceof Ast.Member) ds.add(Diag.error(e.at(), "nodes cannot be used here"));
-        else if (e instanceof Ast.Call c && Builtins.TEXT.contains(c.name())) ds.add(Diag.error(c.at(), "'" + c.name() + "' cannot be used here"));
+        else if (e instanceof Ast.Call c && Builtins.TYPED.contains(c.name())) ds.add(Diag.error(c.at(), "'" + c.name() + "' cannot be used here"));
         else if (e instanceof Ast.Var v && !v.name().equals("t") && !v.name().equals("PI")) {
             Network.Func f = net.funcs.get(v.name());
             if (f == null || !f.params().isEmpty()) ds.add(Diag.error(v.at(), "unknown name '" + v.name() + "'"));
@@ -66,6 +66,7 @@ final class Evaluator {
 
     Code code(Ast.Expr e, Map<String, Integer> scope) {
         if (e instanceof Ast.Num n) { double v = n.value(); return env -> v; }
+        if (e instanceof Ast.UInt n) { double v = UInts.box(n.bits()); return env -> v; }
         if (e instanceof Ast.Bool b) { double v = b.value() ? 1 : 0; return env -> v; }
         if (e instanceof Ast.Var v) {
             Integer slot = scope.get(v.name());
@@ -77,7 +78,7 @@ final class Evaluator {
             Code[] args = c.args().stream().map(a -> code(a, scope)).toArray(Code[]::new);
             Network.Func f = net.funcs.get(c.name());
             if (f != null) return call(f, args);
-            if (c.name().startsWith("$")) return text(c.name(), args);
+            if (c.name().startsWith("$")) return typed(c.name(), args);
             var fn = Builtins.ALL.get(c.name()).apply();
             return env -> fn.applyAsDouble(values(args, env));
         }
@@ -110,8 +111,8 @@ final class Evaluator {
         };
     }
 
-    /** The functions on strings that Types writes. */
-    private Code text(String name, Code[] a) {
+    /** The functions on Strings and UInts that Types writes. */
+    private Code typed(String name, Code[] a) {
         Strings s = strings;
         return switch (name) {
             case "$cat" -> env -> s.cat(a[0].run(env), a[1].run(env));
@@ -122,6 +123,21 @@ final class Evaluator {
             case "$str" -> env -> s.str(a[0].run(env));
             case "$strb" -> env -> s.strb(a[0].run(env));
             case "$num" -> env -> s.num(a[0].run(env));
+            case "$uadd" -> env -> UInts.add(a[0].run(env), a[1].run(env));
+            case "$usub" -> env -> UInts.sub(a[0].run(env), a[1].run(env));
+            case "$umul" -> env -> UInts.mul(a[0].run(env), a[1].run(env));
+            case "$udiv" -> env -> UInts.div(a[0].run(env), a[1].run(env));
+            case "$umod" -> env -> UInts.mod(a[0].run(env), a[1].run(env));
+            case "$uand" -> env -> UInts.and(a[0].run(env), a[1].run(env));
+            case "$uor" -> env -> UInts.or(a[0].run(env), a[1].run(env));
+            case "$uxor" -> env -> UInts.xor(a[0].run(env), a[1].run(env));
+            case "$unot" -> env -> UInts.not(a[0].run(env));
+            case "$ushl" -> env -> UInts.shl(a[0].run(env), a[1].run(env));
+            case "$ushr" -> env -> UInts.shr(a[0].run(env), a[1].run(env));
+            case "$ucmp" -> env -> UInts.cmp(a[0].run(env), a[1].run(env));
+            case "$unum" -> env -> UInts.toFloat(a[0].run(env));
+            case "$uint" -> env -> UInts.of(a[0].run(env));
+            case "$ustr" -> env -> s.id(UInts.text(a[0].run(env)));
             default -> throw new IllegalStateException(name);
         };
     }

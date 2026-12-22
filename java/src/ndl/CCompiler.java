@@ -34,10 +34,11 @@ public final class CCompiler {
         s.append("static const char *inNames[] = {");
         for (Network.External e : ext) s.append(quote(e.name())).append(", ");
         s.append("0};\nstatic double in[] = {");
-        for (Network.External e : ext) s.append(num(e.in().value)).append(", ");
-        s.append("0};\n/* 0 a number, 1 a Bool, 2 a String. */\nstatic const int inTypes[] = {");
+        for (Network.External e : ext) s.append(e.in().type() == Network.Type.UINT ? "0" : num(e.in().value)).append(", ");
+        s.append("0};\n/* 0 a number, 1 a Bool, 2 a String, 3 a UInt. */\nstatic const int inTypes[] = {");
         for (Network.External e : ext) s.append(e.in().type().ordinal()).append(", ");
         s.append("0};\n");
+        if (net.uints) s.append(UINTS);
         boolean text = Compiler.text(net);
         if (text) {
             s.append("\n/* The strings written in the program; a String value is the number of its text. */\n");
@@ -46,6 +47,7 @@ public final class CCompiler {
             s.append("0};\nstatic const size_t LITN[] = {");
             for (String x : net.strings) s.append(x.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).append(", ");
             s.append("0};\n").append(TEXT);
+            if (net.uints) s.append(UINT_TEXT);
         }
 
         // Only functions the nodes call, with numbered C names, since NDL names may use letters C does not allow.
@@ -84,7 +86,7 @@ public final class CCompiler {
                     case WIRE -> "v[" + in.slot + "]";
                     case TIME -> "t";
                     case DT -> "dt";
-                    case CONSTANT -> num(in.value);
+                    case CONSTANT -> in.type() == Network.Type.UINT ? uint(UInts.bits(in.value)) : num(in.value);
                     case EXTERNAL -> "in[" + extIndex.get(in) + "]";
                 }).append(";").append(" /* ").append(comment(in.name)).append(" */\n");
             }
@@ -107,10 +109,18 @@ public final class CCompiler {
                 case NUM -> "put_num(v[" + o.slot() + "]);";
                 case BOOL -> "fputs(v[" + o.slot() + "] != 0 ? \"true\" : \"false\", stdout);";
                 case STR -> "put_text(v[" + o.slot() + "]);";
+                case UINT -> "put_uint(v[" + o.slot() + "]);";
             }).append("\n");
         s.append("        putchar('\\n');\n    }\n}\n");
+        // C cannot call a function in a table of starting values, so UInts are filled in by main.
+        StringBuilder uints = new StringBuilder();
+        for (int i = 0; i < ext.size(); i++)
+            if (ext.get(i).in().type() == Network.Type.UINT)
+                uints.append("    in[").append(i).append("] = ").append(uint(UInts.bits(ext.get(i).in().value))).append(";\n");
         s.append(MAIN.replace("@BIG_STACK@", funcs.isEmpty() ? "0" : "1")
                 .replace("@TEXT@\n", text ? "    for (i = 0; LIT[i]; i++) s_text(LIT[i], LITN[i]);\n" : "")
+                .replace("    @UINTS@\n", uints)
+                .replace("@UINT_INPUT@", net.uints ? "if (inTypes[k] == 3) { if (!ui_read(eq + 1, &in[k])) usage(\"Not a UInt: \", eq + 1); }\n            else " : "")
                 .replace("@STR_INPUT@", text ? "if (inTypes[k] == 2) in[k] = s_text(eq + 1, strlen(eq + 1));\n            else " : ""));
         return s.toString();
     }
@@ -142,6 +152,7 @@ public final class CCompiler {
 
     private static String c(Ast.Expr e, Map<String, String> scope, Map<String, String> funcs) {
         if (e instanceof Ast.Num n) return num(n.value());
+        if (e instanceof Ast.UInt n) return uint(n.bits());
         if (e instanceof Ast.Var v) {
             String local = scope.get(v.name());
             return local != null ? local : funcs.containsKey(v.name()) ? funcs.get(v.name()) + "()" : "NDL_PI";
@@ -149,6 +160,7 @@ public final class CCompiler {
         if (e instanceof Ast.Call call) {
             List<String> args = call.args().stream().map(a -> c(a, scope, funcs)).toList();
             if (funcs.containsKey(call.name())) return funcs.get(call.name()) + "(" + String.join(", ", args) + ")";
+            if (call.name().startsWith("$u")) return "ui_" + call.name().substring(2) + "(" + String.join(", ", args) + ")";
             if (call.name().startsWith("$")) return "s_" + call.name().substring(1) + "(" + String.join(", ", args) + ")";
             return String.format(BUILTINS.get(call.name()), args.toArray());
         }
@@ -176,6 +188,8 @@ public final class CCompiler {
         String s = Double.toString(d);
         return d < 0 || s.startsWith("-") ? "(" + s + ")" : s;
     }
+
+    private static String uint(long bits) { return "ui_box(0x" + Long.toHexString(bits) + "ULL)"; }
 
     private static String quote(String s) {
         StringBuilder q = new StringBuilder("\"");
@@ -443,6 +457,58 @@ public final class CCompiler {
         }
         """;
 
+    /** The same rules as UInts, for the C program. */
+    private static final String UINTS = """
+
+        /* A UInt is 64 bits without a sign, carried by the double that has the same bits.
+         * This needs a machine that copies doubles unchanged, as every 64-bit one does. */
+        #include <errno.h>
+        #include <stdint.h>
+        static inline double ui_box(uint64_t x) { double d; memcpy(&d, &x, sizeof d); return d; }
+        static inline uint64_t ui_bits(double d) { uint64_t x; memcpy(&x, &d, sizeof x); return x; }
+        static inline double ui_add(double a, double b) { return ui_box(ui_bits(a) + ui_bits(b)); }
+        static inline double ui_sub(double a, double b) { return ui_box(ui_bits(a) - ui_bits(b)); }
+        static inline double ui_mul(double a, double b) { return ui_box(ui_bits(a) * ui_bits(b)); }
+        static inline double ui_div(double a, double b) { return ui_bits(b) ? ui_box(ui_bits(a) / ui_bits(b)) : 0; }
+        static inline double ui_mod(double a, double b) { return ui_bits(b) ? ui_box(ui_bits(a) % ui_bits(b)) : 0; }
+        static inline double ui_and(double a, double b) { return ui_box(ui_bits(a) & ui_bits(b)); }
+        static inline double ui_or(double a, double b) { return ui_box(ui_bits(a) | ui_bits(b)); }
+        static inline double ui_xor(double a, double b) { return ui_box(ui_bits(a) ^ ui_bits(b)); }
+        static inline double ui_not(double a) { return ui_box(~ui_bits(a)); }
+        static inline double ui_shl(double a, double n) { return ui_bits(n) < 64 ? ui_box(ui_bits(a) << ui_bits(n)) : 0; }
+        static inline double ui_shr(double a, double n) { return ui_bits(n) < 64 ? ui_box(ui_bits(a) >> ui_bits(n)) : 0; }
+        static inline double ui_cmp(double a, double b) {
+            uint64_t x = ui_bits(a), y = ui_bits(b);
+            return x < y ? -1 : x > y ? 1 : 0;
+        }
+        static inline double ui_num(double a) { return (double)ui_bits(a); }
+        static inline double ui_int(double x) {
+            if (!(x >= 1)) return 0;
+            return ui_box(x >= 18446744073709551616.0 ? UINT64_MAX : (uint64_t)x);
+        }
+        static inline void put_uint(double a) { printf("%llu", (unsigned long long)ui_bits(a)); }
+
+        /* Reads 17, 17u, 0xff or 0xffu; returns 0 when s is none of those. */
+        static inline int ui_read(const char *s, double *to) {
+            int hex = s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
+            const char *digits = hex ? s + 2 : s;
+            size_t n = strspn(digits, hex ? "0123456789abcdefABCDEF" : "0123456789");
+            if (n == 0 || (digits[n] && strcmp(digits + n, "u"))) return 0;
+            errno = 0;
+            *to = ui_box(strtoull(digits, 0, hex ? 16 : 10));
+            return errno == 0;
+        }
+        """;
+
+    /** Needs both UINTS and TEXT. */
+    private static final String UINT_TEXT = """
+
+        static inline double ui_str(double a) {
+            char b[24];
+            return s_text(b, (size_t)sprintf(b, "%llu", (unsigned long long)ui_bits(a)));
+        }
+        """;
+
     private static final String MAIN = """
 
         static long steps = 1;
@@ -468,6 +534,7 @@ public final class CCompiler {
         int main(int argc, char **argv) {
             int i, k;
             @TEXT@
+            @UINTS@
             for (i = 1; i < argc; i++) {
                 if (!strcmp(argv[i], "--steps") && i + 1 < argc) {
                     double d = number(argv[++i]);
@@ -480,7 +547,7 @@ public final class CCompiler {
                     for (k = 0; eq && k < INPUTS; k++)
                         if (strlen(inNames[k]) == (size_t)(eq - argv[i]) && !strncmp(inNames[k], argv[i], eq - argv[i])) break;
                     if (!eq || k == INPUTS) usage("Unknown option or input: ", argv[i]);
-                    @STR_INPUT@if (inTypes[k] == 1 && (!strcmp(eq + 1, "true") || !strcmp(eq + 1, "false"))) in[k] = !strcmp(eq + 1, "true");
+                    @STR_INPUT@@UINT_INPUT@if (inTypes[k] == 1 && (!strcmp(eq + 1, "true") || !strcmp(eq + 1, "false"))) in[k] = !strcmp(eq + 1, "true");
                     else in[k] = number(eq + 1);
                 }
             }

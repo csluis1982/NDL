@@ -20,7 +20,7 @@ You need no programming experience. If you can write `y = 2 * x + 1`, you can wr
 
 1. [Starting NDL](#1-starting-ndl)
 2. [Your first program](#2-your-first-program)
-3. [Numbers and maths](#3-numbers-and-maths), true or false (`Bool`) and text (`String`)
+3. [Numbers and maths](#3-numbers-and-maths), true or false (`Bool`), text (`String`), big whole numbers (`UInt`) and random numbers
 4. [Nodes: the boxes](#4-nodes-the-boxes)
 5. [Nets: joining the boxes](#5-nets-joining-the-boxes)
 6. [Time and loops](#6-time-and-loops)
@@ -93,7 +93,7 @@ Line by line:
 
 - `// ...` is a **comment**. NDL ignores everything from `//` to the end of the line.
   Longer comments go between `/*` and `*/`.
-- `type Num = Float;` gives the name `Num` to `Float`, NDL's only kind of value: a number
+- `type Num = Float;` gives the name `Num` to `Float`, NDL's usual kind of value: a number
   such as `3`, `-0.5` or `6.02e23`. You could write `Float` everywhere instead, but `Num` is shorter.
 - `node Add(x: Num, y: Num) -> (sum: Num) { ... }` describes a **kind of box**. It has two
   inputs, `x` and `y`, and one output, `sum`. Inside the braces, each output gets a formula.
@@ -153,7 +153,8 @@ and the simulator's status line warns you about it.
 ### Three types: Float, Bool and String
 
 Every value has a type. Until now all of them were `Float` (written `Num` after
-`type Num = Float;`). There are two more:
+`type Num = Float;`). There are two more here,
+and a fourth, `UInt`, in the next part:
 
 | Type     | Values                        | Shown as        |
 | -------- | ----------------------------- | --------------- |
@@ -208,6 +209,67 @@ net Hello(name: String = "world", loud: Bool = false) -> (greeting: String, size
 | `a String is not true or false; compare it, ...`         | write `s != ""` instead of `s` as a test   |
 | `the two sides of ? : must both be Strings, or neither`  | give both sides the same type              |
 | `this string is never closed with " on its line`         | a closing `"` is missing                   |
+
+### Big whole numbers: UInt
+
+A `Float` keeps about 16 digits. A **`UInt`** is a whole number of 64 bits without a sign, from
+`0` to `18446744073709551615`, and every digit is exact. It is the `unsigned long long` of C.
+
+```ndl
+net Whole(a: UInt = 17) -> (big: UInt, low: UInt, half: Float) {
+    let n: UInt = n + 1;                    // counts the steps
+    let x = a * 2862933555777941757u + n;   // the u at the end makes a number a UInt
+    big  = x;
+    low  = bitand(x, 0xffffffff);           // 0x... is always a UInt
+    half = num(a) / 2;                      // 8.5
+}
+```
+
+| You write                                    | Gives                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------- |
+| `17u`, `0xff`                                | a UInt                                                            |
+| `a + b`, `a - b`, `a * b`                    | exact, and past the end it starts again at 0, as in C             |
+| `a / b`, `a % b`                             | whole division and its remainder; both are `0` when `b` is `0`    |
+| `a == b`, `a < b` and the others             | a Bool                                                            |
+| `bitand(a, b)`, `bitor(a, b)`, `bitxor(a, b)`, `bitnot(a)` | works on the bits: C's `a & b`, `a \| b`, `a ^ b`, `~a` |
+| `shl(a, n)`, `shr(a, n)`                     | the bits moved `n` places: C's `a << n`, `a >> n`; 64 or more gives `0` |
+| `uint(x)`                                    | a Float without its fraction; below 0 gives `0`                   |
+| `num(a)`, `str(a)`                           | the nearest Float, and the digits as text                         |
+
+- **A UInt never mixes with a Float.** Say which you want: `num(a) * 0.5` or `a * uint(x)`. Only a plain
+  whole number is read as a UInt by itself, as in `a + 1`.
+  In an array, say it: `[a, b, 7u]`, or `let w: UInt[3] = [a, b, 7];`.
+- `^` is still the power of two Floats. The exclusive or is `bitxor`.
+- As an input, a UInt takes a whole number only, such as `a=17` or `a=0xff`, not a formula.
+
+| Message                                                   | What to do                                     |
+| --------------------------------------------------------- | ---------------------------------------------- |
+| `'+' cannot mix a UInt and a number; ...`                 | `num(a) + x` or `a + uint(x)`                  |
+| `output 'o' is a number but gets a UInt; ... num(...)`    | the types of the two sides differ              |
+| `'sin' takes Floats, not a UInt; ...`                     | `sin(num(a))`                                  |
+| `'^' is the power of two Floats; ...`                     | `bitxor(a, b)`, or `num(a) ^ 2` for the power  |
+| `number is too large`                                     | the biggest UInt is `18446744073709551615u`    |
+
+### Random numbers
+
+`examples/modules/Random.ndl` is a random number generator of high quality, the generator `Ran` of
+the book _Numerical Recipes_. Copy it next to your file and import it (section 8 explains modules):
+
+```ndl
+import Random;
+
+net Die(seed: UInt = 17) -> (big: UInt, x: Float, die: Float) {
+    let rand = Random.Ran(seed: seed);
+    big = rand.int64;                  // 0 to 18446744073709551615
+    x   = rand.doub;                   // 0 to 1
+    die = num(rand.int64 % 6) + 1;     // 1 to 6
+}
+```
+
+- Each `Ran` draws **one** new number per step. `int64`, `doub` and `int32` are three ways to read that
+  same number. For two independent numbers in a step, use two Rans with different seeds.
+- The same seed always gives the same numbers, and they are the ones the C++ program gives.
+- It is made for simulations, not for passwords or keys.
 
 ## 4. Nodes: the boxes
 
@@ -766,6 +828,8 @@ All of these are in the `examples` folder.
 - **`ski_term.sh`**: a terminal where you type lambda terms and watch `ski.ndl` run them.
 - **`nets.ndl`**: `compare`, `merge` and `split` on small nets (section 8).
 - **`modules/`**: a project of three files that import each other: a 4-bit adder made of gates (section 8).
+  Also there: **`Random.ndl`**, a random number generator, and **`dice.ndl`**, which uses it to throw
+  two dice and to find pi (section 3).
 - **`bst.ndl`**: a binary search tree kept in arrays; draw it with `bst.awk`.
 - **`traffic.ndl`**: a traffic light with `Bool` and `String` values: lamps, a walk sign and a history (section 3).
 - **`lambdas.ndl`**: lambdas: `map`, `fold`, `compose`, functions that make functions, and Church numerals (section 7).
@@ -1119,6 +1183,8 @@ NDL explains every mistake in a sentence and points to where it is. The most com
 type Num = Float;                         a name for the number type
 Bool   true false                         Bool mixes with numbers: true is 1, false is 0
 String "text"  "a\tb"                     s + t  len(s)  sub(s, i, n)  find(s, t)  str(x)  num(s)
+UInt   17u  0xff                          whole, 64 bits: + - * / %  bitand  bitor  bitxor  bitnot
+                                          shl(a, n)  shr(a, n)  uint(x)  num(a)
 const N = 3;                              a fixed number
 
 node Name(in1: Num, in2: Num = 5) -> (out1: Num, out2: Num) {

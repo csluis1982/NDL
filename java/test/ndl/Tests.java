@@ -509,12 +509,88 @@ public final class Tests {
         fails(S + "net A(x: Num = 1) -> (o: Num) { let u: String = x; o = len(u); }", "'u' is a String but gets a number");
         fails(S + "net A(s: String = \"abc) -> (o: Bool) { o = true; }", "this string is never closed with \" on its line");
         fails(S + "net A(s: String = \"a\\q\") -> (o: Bool) { o = true; }", "unknown escape '\\q' in a string");
-        fails(T + "net A(s: Text) -> (o: Bool) { o = true; }", "unknown type 'Text'; the basic types are Float, Bool and String");
+        fails(T + "net A(s: Text) -> (o: Bool) { o = true; }", "unknown type 'Text'; the basic types are Float, Bool, String and UInt");
         fails(T + "net P(s: String = \"a\") -> (o: String) { o = s; } net Q(s: Num = 1) -> (o: Num) { o = s; } net C = merge(P, Q);", "input 's' is a String in 'P' but a number in 'Q'");
         fails(T + "net P(s: Num = 1) -> (o: String) { o = str(s); } net Q(s: Num = 1) -> (o: Num) { o = s; } net C = compare(P, Q);", "output 'o' is a String in 'P' but a number in 'Q'");
         fails("node A { out: y = \"a\"; } NET { A -> END }", "strings need the new syntax");
         List<Diag> ds = new ArrayList<>();
         is("no strings in a simulator input", Parser.parseExpr("\"a\"", ds) == null && ds.get(0).message().contains("strings cannot be used here"), true);
+    }
+
+    private static void uints() throws Exception {
+        String U = "type Num = Float; net A(a: UInt = 17, b: UInt = 5) -> ";
+        String max = "18446744073709551615";
+        is("UInt maths", row(U + "(p: UInt, q: UInt, r: UInt, s: UInt, u: UInt) { p = a + b; q = a - b; r = a * b; s = a / b; u = a % b; }", Map.of(), 1), "22|12|85|3|2");
+        is("UInt wraps around", row(U + "(p: UInt, q: UInt, r: UInt) { p = b - a; q = 0xffffffffffffffff + a; r = a * 9223372036854775809u; }", Map.of(), 1), "18446744073709551604|16|9223372036854775825");
+        is("UInt has no sign", row(U + "(p: UInt, q: UInt, r: Bool, s: Num, u: String) { p = a / 2; q = a % 10; r = a > b; s = num(a); u = str(a); }", Map.of("a", max), 1),
+                "9223372036854775807|5|true|1.8446744073709552E19|" + max);
+        is("UInt divided by 0", row(U + "(p: UInt, q: UInt) { p = a / (b - b); q = a % (b - 5); }", Map.of(), 1), "0|0");
+        is("UInt bits", row(U + "(p: UInt, q: UInt, r: UInt, s: UInt) { p = bitand(a, b); q = bitor(a, b); r = bitxor(a, b); s = bitnot(a); }", Map.of(), 1), "1|21|20|18446744073709551598");
+        is("UInt shifts", row(U + "(p: UInt, q: UInt, r: UInt, s: UInt) { p = shl(a, 60); q = shr(0xffffffffffffffff, 63); r = shl(a, 64); s = shr(a, b); }", Map.of(), 1), "1152921504606846976|1|0|0");
+        // bit patterns that are -0.0 and NaN when read as a double
+        is("UInt compared by its bits", row(U + "(p: Bool, q: Bool, r: Bool, s: Num, u: Bool) { p = a == 0; q = !a; r = a && true; s = a ? 1 : 2; u = b == b; }",
+                Map.of("a", "0x8000000000000000", "b", "0x7ff8000000000001"), 1), "false|false|true|1.0|true");
+        is("uint(...)", row(U + "(p: UInt, q: UInt, r: UInt, s: UInt, u: UInt) { p = uint(2.9); q = uint(0 - 3); r = uint(1e300); s = uint(0 / 0); u = uint(2 ^ 63 + 2 ^ 11); }", Map.of(), 1),
+                "2|0|" + max + "|0|9223372036854777856");
+        is("num(...) rounds as C does", row(U + "(p: Bool, q: Bool) { p = num(a) == 2 ^ 63; q = num(a + 1) == 2 ^ 63 + 2048; }", Map.of("a", "9223372036854776832"), 1), "true|true");
+        is("UInt that remembers", row(U + "(p: UInt, q: Num) { let n: UInt = n + 1; let m = m + 1; p = n; q = m; }", Map.of(), 5), "5|5.0");
+        is("UInt const, alias, func and node", row("type Big = UInt; const K = 0xffu; func f(x: Big) -> (r: Big) { r = x * K; } node N(x: Big = 9007199254740993u) -> (o: Big) { o = f(x) + 1; } "
+                + "net A(a: Big) -> (p: Big, q: Big) { p = N().o; q = N(x: 2).o + a; }", Map.of("a", "3"), 1), "2296835809958953216|514");
+        String big = "node N(x: UInt = 9007199254740993u) -> (o: UInt) { o = x; } net B(y: UInt = 9007199254740993u) -> (o: UInt) { o = y; } "
+                + "net A(a: UInt = 18446744073709551557u) -> (p: UInt, q: UInt, r: UInt) { p = a; q = N().o; r = B(y: 0xfffffffffffffff1).o - B().o; }";
+        is("big UInt defaults are exact", row(big, Map.of(), 1), "18446744073709551557|9007199254740993|18437736874454810608");
+        same(net(big), 2);
+        sameC(net(big), 2);
+        is("UInt arrays", row(U + "(p: UInt, q: UInt, r: UInt) { let w: UInt[3] = [a, b, 7]; let z = [b, 7u]; p = sum(w) + z[1] - 7; q = w[num(b) - 4]; r = w[num(b)]; }", Map.of(), 1), "29|5|0");
+        is("compare UInts", row("net P(a: UInt = 3) -> (o: UInt) { o = a; } net Q(a: UInt = 3) -> (o: UInt) { o = a + 2; } net C = compare(P, Q);", Map.of(), 1), "false|-2.0");
+        Network all = net(U + "(p: UInt, q: UInt, r: String, s: Num, u: Bool, w: UInt, x: UInt) { let n = n * 6364136223846793005u + a; p = n; q = bitxor(shr(n, 9), shl(n, b)) % 1000; "
+                + "r = str(n) + \"!\"; s = num(n) / 3; u = n > shl(1, 63); w = uint(num(n) / 3) / b; x = bitor(bitnot(n), bitand(n, 0xf0)) - 1; }");
+        same(all, 40);
+        sameC(all, 40);
+
+        // the way the header of the C file says to build it, where the system headers declare more names
+        if (cc) {
+            Path c = Files.createTempFile("ndl", ".c"), exe = Files.createTempFile("ndl", ".out");
+            Files.writeString(c, CCompiler.toC(all));
+            Process p = new ProcessBuilder("cc", "-O2", "-ffp-contract=off", "-o", exe.toString(), c.toString(), "-lm", "-lpthread").redirectErrorStream(true).start();
+            String log = new String(p.getInputStream().readAllBytes());
+            is("C with UInts compiles in the default mode " + log, p.waitFor(), 0);
+            Files.delete(c);
+            Files.delete(exe);
+        }
+
+        // The first numbers of the C++ generator Ran, from the program in Numerical Recipes.
+        String ran = Files.readString(Path.of("examples/modules/Random.ndl"));
+        is("Random.ndl has no warnings", Compiler.check(ran).diags().toString(), "[]");
+        is("Ran(17), 1st", row(ran, Map.of(), 1), "269952321389814056|0.014634144665917075|3199951144");
+        is("Ran(0), 1st", row(ran, Map.of("seed", "0"), 1), "1454121425012434822|0.07882808040280997|1445373830");
+        is("Ran(1), 1st", row(ran, Map.of("seed", "1"), 1), "17925598777506749664|0.9717486568838161|1064787168");
+        is("Ran(17), 1000th", row(ran, Map.of(), 1000), "13651127523954832666|0.7400291059174248|14857498");
+        is("Ran(biggest), 1000th", row(ran, Map.of("seed", max), 1000), "17222304006035424873|0.9336229709274707|3985065577");
+        Path dice = Path.of("examples/modules/dice.ndl");
+        Compiler.Result d = Compiler.check(Files.readString(dice), dice);
+        is("dice.ndl has no warnings", d.diags().toString(), "[]");
+        same(d.network(), 200);
+        sameC(d.network(), 200);
+
+        fails(U + "(o: UInt) { o = a + 1.5; }", "'+' cannot mix a UInt and a number; use uint(...) or num(...)");
+        fails(U + "(o: UInt) { o = a ^ b; }", "write bitxor(a, b)");
+        fails(U + "(o: UInt) { o = -a; }", "a UInt is never below 0");
+        fails(U + "(o: Num) { o = a; }", "output 'o' is a number but gets a UInt; turn it into a Float with num(...)");
+        fails(U + "(o: UInt) { let x = 2.5; o = x; }", "output 'o' is a UInt but gets a number; make it a whole number with uint(...)");
+        fails(U + "(o: Num) { o = sin(a); }", "'sin' takes Floats, not a UInt");
+        fails(U + "(o: UInt) { o = shl(a, 1.5); }", "value 2 of 'shl' is a UInt but gets a number");
+        fails(U + "(o: String) { o = \"n\" + a; }", "a String and a UInt cannot be added; turn the number into text with str(...)");
+        fails("net A(a: UInt = 1.5) -> (o: UInt) { o = a; }", "input 'a' is a UInt but gets a number that is not a whole number");
+        fails("net A(a: Float = 5u) -> (o: Float) { o = a; }", "input 'a' is a number but gets a UInt");
+        fails("node N(a: Float) -> (o: Float) { o = a; } net A(a: UInt) -> (o: Float) { o = N(a: a).o; }", "input 'a' is a number but gets a UInt");
+        fails("net A(t: UInt) -> (o: UInt) { o = t; }", "is the clock, so it must be a Float");
+        fails("net A(a: UInt) -> (o: UInt) { o = a + 18446744073709551616u; }", "number is too large");
+        fails("node A { out: y = 5u; } NET { A -> END }", "needs the new syntax");
+        for (String bad : List.of("-1", "1.5", "t", "", "0x")) {
+            try { row(U + "(o: UInt) { o = a; }", Map.of("a", bad), 1); is("a UInt input refuses '" + bad + "'", false, true); }
+            catch (SimulationException e) { is("a UInt input refuses", e.getMessage().contains("a UInt is a whole number"), true); }
+        }
     }
 
     private static void netOps() throws Exception {
@@ -678,6 +754,7 @@ public final class Tests {
         lambdacTerminal();
         lambdas();
         types();
+        uints();
         System.out.println(count - bad + " of " + count + " checks passed");
         System.exit(bad == 0 ? 0 : 1);
     }

@@ -108,7 +108,7 @@ final class NetOps {
                 throw new Mistake(at, "output '" + o + "' is " + shape(da) + " in '" + a.name.text() + "' but " + shape(db)
                         + " in '" + b.name.text() + "'");
             Network.Type ta = kind(a, o), tb = kind(b, o);
-            if (ta != tb && (ta == Network.Type.STR || tb == Network.Type.STR))
+            if (ta != tb && !(ta.mixes() && tb.mixes()))
                 throw new Mistake(at, "output '" + o + "' is " + ta.said + " in '" + a.name.text() + "' but " + tb.said + " in '" + b.name.text() + "'");
             Ast.Expr eq = new Ast.Binary(at, "==", member(x, o, at), member(y, o, at));
             if (!da.isEmpty()) eq = new Ast.Call(at, "min", List.of(eq));      // every element equal
@@ -117,6 +117,8 @@ final class NetOps {
             d.outputs.add(tok(at, name));
             if (!da.isEmpty()) d.outputDims.put(name, da);
             Ast.Expr diff = new Ast.Binary(at, "-", member(x, o, at), member(y, o, at));
+            if (ta == Network.Type.UINT)       // as Floats, so that it can be below 0
+                diff = new Ast.Binary(at, "-", new Ast.Call(at, "num", List.of(member(x, o, at))), new Ast.Call(at, "num", List.of(member(y, o, at))));
             if (ta == Network.Type.STR) {      // two texts: nothing when equal, otherwise both
                 if (!da.isEmpty()) throw new Mistake(at, "compare cannot yet compare arrays of Strings ('" + o + "')");
                 diff = new Ast.Cond(at, eq, new Ast.Str(at, ""),
@@ -172,7 +174,7 @@ final class NetOps {
                             + a.name.text() + "' but at " + num(i.initial()) + " in '" + b.name.text() + "'; both get "
                             + num(first.initial())));
             }
-        for (Ast.Input i : seen.values()) d.inputs.add(new Ast.Input(tok(op.name(), i.name().text()), i.initial(), i.hasDefault(), i.dims(), i.type(), i.text()));
+        for (Ast.Input i : seen.values()) d.inputs.add(new Ast.Input(tok(op.name(), i.name().text()), i.initial(), i.hasDefault(), i.dims(), i.type(), i.text(), i.uint()));
     }
 
     /** let x = A(p: p, q: q); */
@@ -279,6 +281,7 @@ final class NetOps {
 
     private static String text(Ast.Expr e) {
         if (e instanceof Ast.Num n) return num(n.value());
+        if (e instanceof Ast.UInt n) return Long.toUnsignedString(n.bits()) + "u";
         if (e instanceof Ast.Var v) return v.name();
         if (e instanceof Ast.Unary u) return u.op() + text(u.arg());
         if (e instanceof Ast.Binary b) return "(" + text(b.left()) + b.op() + text(b.right()) + ")";

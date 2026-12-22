@@ -238,7 +238,7 @@ final class Lambdas {
     private Val norm(Ast.Expr e, Scope s) {
         if (++work > WORK) throw stop(e.at(), "the lambdas take too long to expand (over " + WORK + " steps); "
                 + "a lambda is copied in at every call, so calls inside calls multiply");
-        if (e instanceof Ast.Num || e instanceof Ast.Str || e instanceof Ast.Bool) return new Code(e);
+        if (e instanceof Ast.Num || e instanceof Ast.UInt || e instanceof Ast.Str || e instanceof Ast.Bool) return new Code(e);
         if (e instanceof Ast.Var v) {
             Val b = s.lookup(v.name());
             return b != null ? named(b, v.name()) : new Code(v);
