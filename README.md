@@ -2,10 +2,11 @@
 
 One program with a text editor, a compiler and a network simulator. It needs a Java 17 JDK or newer and nothing else.
 
-New to NDL? Start with [MANUAL.md](MANUAL.md), a step-by-step guide for beginners.
+New to NDL? Start with [java/MANUAL.md](java/MANUAL.md), a step-by-step guide for beginners.
+There is also an [Android app](android/README.md).
 
-    ./build.sh                  build it (./build.sh test also runs the tests)
-    java -jar build/ndl.jar     open the editor
+    ./build.sh                       build it (./build.sh test also runs the tests)
+    java -jar java/build/ndl.jar     open the editor
 
 ## Using the editor
 
@@ -16,7 +17,8 @@ New to NDL? Start with [MANUAL.md](MANUAL.md), a step-by-step guide for beginner
 | Shift+F9 | Compile to Java source |
 | Ctrl+F9 | Compile to C source |
 | F12 | Show the program as C, in a tab next to the simulator |
-| Ctrl+T | The SKI terminal: type lambda terms, run them on examples/ski.ndl |
+| Ctrl+T | The SKI terminal: type lambda terms, run them on java/examples/ski.ndl |
+| Ctrl+L | The lambdac terminal: definitions and expressions, compiled and run by lambdac |
 | F5 | Load the program into the simulator |
 | F6 | Run or pause |
 | F8 | Run one step |
@@ -29,16 +31,16 @@ Mistakes are underlined as you type. Click a problem in the list to jump to it.
 
 ## Without a window
 
-    java -jar build/ndl.jar check file.ndl
-    java -jar build/ndl.jar run file.ndl --steps 100 --dt 0.001 p=3 "r=sin(t)"
-    java -jar build/ndl.jar compile file.ndl out.jar
+    java -jar java/build/ndl.jar check file.ndl
+    java -jar java/build/ndl.jar run file.ndl --steps 100 --dt 0.001 p=3 "r=sin(t)"
+    java -jar java/build/ndl.jar compile file.ndl out.jar
     java -jar out.jar --steps 100 p=3
 
 A compiled jar takes plain numbers as inputs, not formulas.
 
 The same network can also be written out as one plain C file, which needs only a C compiler:
 
-    java -jar build/ndl.jar compile file.ndl out.c
+    java -jar java/build/ndl.jar compile file.ndl out.c
     cc -O2 -ffp-contract=off -o out out.c -lm -lpthread
     ./out --steps 100 p=3
 
@@ -47,7 +49,7 @@ can differ in the last digit, because C's maths library rounds a few results dif
 
 ## The language
 
-See `examples/`. The smallest program:
+See `java/examples/`. The smallest program:
 
     type Num = Float;
 
@@ -58,22 +60,22 @@ See `examples/`. The smallest program:
         out = sum;
     }
 
-- **type** gives a basic type another name. The basic types are `Float`, `Bool` (`true`, `false`; it mixes with
+- **type** gives a basic type another name. The basic types are `Float`, `UInt` (see below), `Bool` (`true`, `false`; it mixes with
   numbers as 1 and 0) and `String` (`"text"`; join with `+`, compare with `==` and `<`, and use `len`, `sub(s, i, n)`,
   `find(s, t)`, `str(x)` and `num(s)`). Strings never mix with numbers: write `"n=" + str(n)`. They travel on wires
-  like numbers and work in the simulator, the jar and C. See `examples/traffic.ndl`.
+  like numbers and work in the simulator, the jar and C. See `java/examples/traffic.ndl`.
 - **node** is a kind of part. Each use makes a new copy, so one node can be used many times.
 - **func** looks like a node with one output. Formulas call it by position, as in `f(1, 2)`, and it may call itself.
 - **lambda** is an abstract function: `square = \x. x * x;` at the top of a file, or `let f = \y. y + p;` in a net
   (`λx.` works too). Lambdas take and give lambdas (`twice = \f x. f(f(x));` then `twice(square, 3)`), and too few
   arguments give a lambda back (`add(1)`). They are expanded when the program is compiled, so wires still carry
-  numbers only, and a lambda may call itself only while its stopping test is known then. See `examples/lambdas.ndl`.
+  numbers only, and a lambda may call itself only while its stopping test is known then. See `java/examples/lambdas.ndl`.
 - **net** joins the parts. A file may have several; the last one is the one that runs.
 - **Nested nets:** use a net like a node: `let s = Sort4(a: 1, b: 2, c: 3, d: 4);` then `s.o1`.
   Each use is a separate copy with its own memory. A net cannot contain itself.
 - **Short names:** `net A Sort4(...)` can be called `A` or `Sort4`.
 - **A net as an input:** `net Merge(a: net A, b: net A)` takes two whole nets, and reads `a.o1` and so on.
-  In the net that runs, you set the inputs of such a net yourself, as `a.x`. See `examples/sort8.ndl`.
+  In the net that runs, you set the inputs of such a net yourself, as `a.x`. See `java/examples/sort8.ndl`.
 - **Inputs of a node** are always named: `Add(x: p, y: 2)`. An input with a default may be left out.
 - **Outputs:** one output is used by itself. With several, write `name.output`.
 - **Maths and nested nodes** work inside the net: `out = sum * 2 + Add(x: p);`
@@ -84,9 +86,35 @@ See `examples/`. The smallest program:
 - **Maths:** `+ - * / % ^`, comparisons, `&& || !`, `test ? a : b`, `PI`, and
   sin cos tan asin acos atan tanh exp log sqrt abs floor ceil round sign min max pow.
 
+### Comparing, merging and splitting nets
+
+    net Check = compare(A, B);    // same = 1 while A and B give equal outputs; diff_o = A.o - B.o
+    net Both  = merge(A, B);      // A and B in one net; inputs with the same name are shared
+    net Half  = split(Both, A_o); // only the named outputs, and only what they need
+
+The results are ordinary nets. See `java/examples/nets.ndl` and section 8 of the [manual](java/MANUAL.md).
+
+### Modules
+
+    // Gates.ndl                         // main.ndl, in the same folder
+    module Gates;                        import Gates;          // or: import Gates as G;
+    type Bit = Float;                    type Num = Float;
+    func xor(a: Bit, b: Bit) -> ...      net M(a: Num, b: Num) -> (o: Num) { o = Gates.xor(a, b); }
+
+A module's types, consts, nodes, funcs and nets are used as `Gates.name`. Modules may import
+other modules. Mistakes in a module are shown at the import line. See `java/examples/modules/`.
+
+### Whole numbers and random numbers
+
+`UInt` is a whole number of 64 bits without a sign, C's `unsigned long long`: `17u`, `0xff`, `+ - * / %`
+that wrap around, `bitand bitor bitxor bitnot shl shr`, and `uint(x)` and `num(a)` to change from and to
+`Float`. `java/examples/modules/Random.ndl` uses it for the random number generator `Ran`:
+
+    let rand = Random.Ran(seed: 17);              // rand.int64, rand.doub, rand.int32
+
 ### Arrays
 
-See `examples/xor.ndl`, a neural network that learns XOR while it runs.
+See `java/examples/xor.ndl`, a neural network that learns XOR while it runs.
 
     const N = 3;                                  // a number known before the program runs
 
