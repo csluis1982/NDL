@@ -259,11 +259,12 @@ public final class CCompiler {
             if (isinf(x)) { strcpy(o, x > 0 ? "Infinity" : "-Infinity"); return; }
             if (signbit(x)) { *o++ = '-'; x = -x; }
             if (x == 0) { strcpy(o, "0.0"); return; }
-            for (p = 1; p < 17; p++) {           /* fewest digits that read back as x */
+            /* Fewest digits that read back as x. A shorter number shows up in 15 digits with zeros
+               at the end, which go below; only the tiniest numbers hold fewer than 15 good digits. */
+            for (p = x < 2.3e-308 ? 1 : 14; ; p++) {
                 snprintf(buf, sizeof buf, "%.*e", p, x);
-                if (strtod(buf, 0) == x) break;
+                if (p == 16 || strtod(buf, 0) == x) break;
             }
-            snprintf(buf, sizeof buf, "%.*e", p, x);
             for (n = 0, i = 0; buf[i] != 'e'; i++) if (buf[i] != '.') digits[n++] = buf[i];
             e = atoi(buf + i + 1);
             while (n > 1 && digits[n - 1] == '0') n--;
