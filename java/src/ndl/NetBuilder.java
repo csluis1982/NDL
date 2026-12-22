@@ -146,6 +146,7 @@ final class NetBuilder {
         Network.In in = new Network.In(i.name().text(), i.initial());
         in.want = type(i.type());
         in.text = i.text();
+        in.uint = i.uint();
         n.outputs.get(0).want = in.want;
         if (in.name.equals("t")) in.source = Network.Source.TIME;
         if (in.name.equals("dt")) in.source = Network.Source.DT;
@@ -287,7 +288,8 @@ final class NetBuilder {
         }
         for (Ast.Input i : n.decl.inputs) {
             if (given.containsKey(i.name().text())) continue;
-            if (i.hasDefault()) given.put(i.name().text(), i.text() != null ? new Ast.Str(i.name(), i.text()) : new Ast.Num(i.name(), i.initial()));
+            if (i.hasDefault()) given.put(i.name().text(), i.text() != null ? new Ast.Str(i.name(), i.text())
+                    : i.uint() != null ? new Ast.UInt(i.name(), i.uint()) : new Ast.Num(i.name(), i.initial()));
             else error(e.at(), "'" + n.decl.name.text() + "' is missing input '" + i.name().text() + "'");
         }
         return given;
@@ -323,7 +325,7 @@ final class NetBuilder {
     }
 
     private static boolean constant(Ast.Expr e) {
-        return e instanceof Ast.Num || e instanceof Ast.Unary u && u.op().equals("-") && u.arg() instanceof Ast.Num;
+        return e instanceof Ast.Num || e instanceof Ast.UInt || e instanceof Ast.Unary u && u.op().equals("-") && u.arg() instanceof Ast.Num;
     }
 
     private void checkNet(Ast.NetDecl d) {
@@ -350,7 +352,7 @@ final class NetBuilder {
         for (Token t : uses) {
             String s = t.text();
             for (int i = 0; i <= alias.size() && s != null && !Types.isBasic(s); i++) s = alias.get(s);
-            if (s == null) error(t, "unknown type '" + t.text() + "'" + (ast.nets.stream().anyMatch(d -> d.name.text().equals(t.text()) || d.label != null && d.label.text().equals(t.text())) ? "; write net " + t.text() : "; the basic types are Float, Bool and String"));
+            if (s == null) error(t, "unknown type '" + t.text() + "'" + (ast.nets.stream().anyMatch(d -> d.name.text().equals(t.text()) || d.label != null && d.label.text().equals(t.text())) ? "; write net " + t.text() : "; the basic types are Float, Bool, String and UInt"));
             else if (!Types.isBasic(s)) error(t, "type '" + t.text() + "' is defined by itself");
         }
     }
@@ -412,6 +414,7 @@ final class NetBuilder {
             Network.In in = new Network.In(i.name().text(), i.initial());
             in.want = type(i.type());
             in.text = i.text();
+            in.uint = i.uint();
             n.inputs.add(in);
         }
         for (Ast.Output o : d.outputs) {
@@ -456,7 +459,8 @@ final class NetBuilder {
 
     private void feed(Network.Node n, Network.In in, Ast.Expr e) {
         if (constant(e)) {
-            in.value = e instanceof Ast.Num x ? x.value() : -((Ast.Num) ((Ast.Unary) e).arg()).value();
+            in.uint = e instanceof Ast.UInt x ? (Long) x.bits() : null;
+            if (in.uint == null) in.value = e instanceof Ast.Num x ? x.value() : -((Ast.Num) ((Ast.Unary) e).arg()).value();
             in.source = Network.Source.CONSTANT;
             in.text = null;
             in.at = e.at();

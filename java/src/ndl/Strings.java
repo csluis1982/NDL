@@ -80,6 +80,7 @@ final class Strings {
             case NUM -> Double.toString(x);
             case BOOL -> x != 0 ? "true" : "false";
             case STR -> escape(get(x));
+            case UINT -> UInts.text(x);
         };
     }
 

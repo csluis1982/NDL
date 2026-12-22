@@ -7,6 +7,8 @@ import java.util.List;
 final class Ast {
     interface Expr { Token at(); }
     record Num(Token at, double value) implements Expr {}
+    /** 17u or 0xff: a whole number of 64 bits, with no sign. */
+    record UInt(Token at, long bits) implements Expr {}
     /** "text", already unescaped. Types turns it into the number of the string in a table. */
     record Str(Token at, String value) implements Expr {}
     /** true or false */
@@ -43,12 +45,13 @@ final class Ast {
     }
     /**
      * dims holds the sizes of an array, as in Num[2][3]; it is empty for one number.
-     * type is the type as written (null in the old syntax); text is the default of a String input.
+     * type is the type as written (null in the old syntax); text is the default of a String input,
+     * uint that of a UInt input when it was written as 17u or 0xff.
      */
-    record Input(Token name, double initial, boolean hasDefault, List<Expr> dims, Token type, String text) {
-        Input(Token name, double initial, boolean hasDefault) { this(name, initial, hasDefault, List.of(), null, null); }
-        Input(Token name, double initial, boolean hasDefault, List<Expr> dims) { this(name, initial, hasDefault, dims, null, null); }
-        Input named(Token n) { return new Input(n, initial, hasDefault, List.of(), type, text); }
+    record Input(Token name, double initial, boolean hasDefault, List<Expr> dims, Token type, String text, Long uint) {
+        Input(Token name, double initial, boolean hasDefault) { this(name, initial, hasDefault, List.of(), null, null, null); }
+        Input(Token name, double initial, boolean hasDefault, List<Expr> dims) { this(name, initial, hasDefault, dims, null, null, null); }
+        Input named(Token n) { return new Input(n, initial, hasDefault, List.of(), type, text, uint); }
     }
     /** dims is null when the let gives no type. */
     record Let(Token name, Expr value, List<Expr> dims) {

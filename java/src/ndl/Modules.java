@@ -287,7 +287,7 @@ final class Modules {
         }
 
         Ast.Input input(Ast.Input i) {
-            return new Ast.Input(i.name(), i.initial(), i.hasDefault(), exprs(i.dims(), Set.of()), i.type() == null ? null : type(i.type()), i.text());
+            return new Ast.Input(i.name(), i.initial(), i.hasDefault(), exprs(i.dims(), Set.of()), i.type() == null ? null : type(i.type()), i.text(), i.uint());
         }
 
         List<Ast.Expr> exprs(List<Ast.Expr> es, Set<String> local) {

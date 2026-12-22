@@ -319,11 +319,11 @@ public final class Editor extends JFrame {
             Token t = toks.get(i);
             AttributeSet a = switch (t.kind()) {
                 case COMMENT -> style(new Color(0x64748b), false);
-                case NUMBER -> style(new Color(0xb45309), false);
+                case NUMBER, UINT -> style(new Color(0xb45309), false);
                 case STRING -> style(new Color(0x15803d), false);
                 case IDENT -> {
                     boolean colon = i + 1 < toks.size() && toks.get(i + 1).isSym(":");
-                    if (t.is("type") || t.is("let") || t.is("const") || t.is("for") || t.is("in") || t.is("Float") || t.is("Bool") || t.is("String") || t.isWord("node") || t.isWord("func") || t.isWord("net") || t.isWord("def") || t.isTerminal()
+                    if (t.is("type") || t.is("let") || t.is("const") || t.is("for") || t.is("in") || t.is("Float") || t.is("Bool") || t.is("String") || t.is("UInt") || t.isWord("node") || t.isWord("func") || t.isWord("net") || t.isWord("def") || t.isTerminal()
                             || colon && (t.isWord("in") || t.isWord("out"))) yield style(new Color(0x7e22ce), true);
                     boolean header = (t.is("module") || t.is("import")) && (i == 0 || toks.get(i - 1).isSym(";") || toks.get(i - 1).kind() == Token.Kind.COMMENT)
                             || t.is("as") && i >= 2 && toks.get(i - 2).is("import");

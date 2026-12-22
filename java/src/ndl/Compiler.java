@@ -62,8 +62,8 @@ public final class Compiler {
         s.append("    static final double[] v = new double[").append(net.slots).append("];\n");
         s.append("    static double t, dt = 0.001;\n");
         s.append("    static final String[] inNames = {").append(join(ext.stream().map(e -> quote(e.name())).toList())).append("};\n");
-        s.append("    static final double[] in = {").append(join(ext.stream().map(e -> num(e.in().value)).toList())).append("};\n");
-        s.append("    /** 0 a number, 1 a Bool, 2 a String. */\n");
+        s.append("    static final double[] in = {").append(join(ext.stream().map(e -> value(e.in())).toList())).append("};\n");
+        s.append("    /** 0 a number, 1 a Bool, 2 a String, 3 a UInt. */\n");
         s.append("    static final int[] inTypes = {").append(join(ext.stream().map(e -> "" + e.in().type().ordinal()).toList())).append("};\n\n");
         if (text(net)) {
             s.append("    static final java.util.ArrayList<String> S = new java.util.ArrayList<>(java.util.List.of(")
@@ -72,6 +72,7 @@ public final class Compiler {
         } else {
             s.append("    static double text(String s) { return 0; }   // no Strings in this program\n\n");
         }
+        s.append(net.uints ? UINTS : "    static double uparse(String s) { return 0; }   // no UInts in this program\n\n");
 
         Map<String, String> funcNames = new HashMap<>();
         for (Network.Func f : net.funcs.values()) funcNames.put(f.name(), "f_" + f.name().replace('.', '$'));
@@ -90,7 +91,7 @@ public final class Compiler {
                     case WIRE -> "v[" + in.slot + "]";
                     case TIME -> "t";
                     case DT -> "dt";
-                    case CONSTANT -> num(in.value);
+                    case CONSTANT -> value(in);
                     case EXTERNAL -> "in[" + extIndex.get(in) + "]";
                 }).append(";\n");
             }
@@ -110,6 +111,7 @@ public final class Compiler {
             case NUM -> "v[" + o.slot() + "]";
             case BOOL -> "(v[" + o.slot() + "] != 0 ? \"true\" : \"false\")";
             case STR -> "esc(get(v[" + o.slot() + "]))";
+            case UINT -> "Long.toUnsignedString(l(v[" + o.slot() + "]))";
         });
         s.append(" + \"\");\n        }\n    }\n").append(MAIN).append("}\n");
         return s.toString();
@@ -136,7 +138,7 @@ public final class Compiler {
                             int k = eq < 0 ? -1 : java.util.Arrays.asList(inNames).indexOf(args[i].substring(0, eq));
                             if (k < 0) usage("Unknown option or input: " + args[i]);
                             String x = args[i].substring(eq + 1);
-                            in[k] = inTypes[k] == 2 ? text(x) : inTypes[k] == 1 && (x.equals("true") || x.equals("false"))
+                            in[k] = inTypes[k] == 2 ? text(x) : inTypes[k] == 3 ? uparse(x) : inTypes[k] == 1 && (x.equals("true") || x.equals("false"))
                                     ? (x.equals("true") ? 1 : 0) : Double.parseDouble(x);
                         }
                     }
@@ -159,6 +161,7 @@ public final class Compiler {
 
     private static String java(Ast.Expr e, Map<String, String> scope, Network net) {
         if (e instanceof Ast.Num n) return num(n.value());
+        if (e instanceof Ast.UInt n) return uint(n.bits());
         if (e instanceof Ast.Var v) {
             String local = scope.get(v.name());
             return local != null ? local : net.funcs.containsKey(v.name()) ? "f_" + v.name().replace('.', '$') + "()" : "Math.PI";
@@ -249,10 +252,47 @@ public final class Compiler {
 
             """;
 
+    /** The same rules as UInts, for the program on its own. */
+    private static final String UINTS = """
+                // A UInt is 64 bits without a sign, carried by the double that has the same bits.
+                static double u(long x) { return Double.longBitsToDouble(x); }
+                static long l(double x) { return Double.doubleToRawLongBits(x); }
+                static double uadd(double a, double b) { return u(l(a) + l(b)); }
+                static double usub(double a, double b) { return u(l(a) - l(b)); }
+                static double umul(double a, double b) { return u(l(a) * l(b)); }
+                static double udiv(double a, double b) { return l(b) == 0 ? 0 : u(Long.divideUnsigned(l(a), l(b))); }
+                static double umod(double a, double b) { return l(b) == 0 ? 0 : u(Long.remainderUnsigned(l(a), l(b))); }
+                static double uand(double a, double b) { return u(l(a) & l(b)); }
+                static double uor(double a, double b) { return u(l(a) | l(b)); }
+                static double uxor(double a, double b) { return u(l(a) ^ l(b)); }
+                static double unot(double a) { return u(~l(a)); }
+                static double ushl(double a, double n) { return Long.compareUnsigned(l(n), 64) < 0 ? u(l(a) << l(n)) : 0; }
+                static double ushr(double a, double n) { return Long.compareUnsigned(l(n), 64) < 0 ? u(l(a) >>> l(n)) : 0; }
+                static double ucmp(double a, double b) { return Integer.signum(Long.compareUnsigned(l(a), l(b))); }
+                static double unum(double a) { long x = l(a); return x >= 0 ? x : ((x >>> 1) | (x & 1)) * 2.0; }
+                static double uint(double x) {
+                    if (!(x >= 1)) return 0;
+                    if (x >= 0x1p64) return u(-1L);
+                    return u(x < 0x1p63 ? (long) x : (long) (x - 0x1p63) + Long.MIN_VALUE);
+                }
+                static double ustr(double a) { return text(Long.toUnsignedString(l(a))); }
+                static double uparse(String text) {
+                    String s = text.strip();
+                    boolean hex = s.startsWith("0x") || s.startsWith("0X");
+                    String digits = s.substring(hex ? 2 : 0, s.length() - (s.endsWith("u") ? 1 : 0));
+                    if (digits.startsWith("+")) throw new NumberFormatException(s);
+                    return u(Long.parseUnsignedLong(digits, hex ? 16 : 10));
+                }
+
+            """;
+
     private static String num(double d) {
         return Double.isNaN(d) ? "Double.NaN" : d == Double.POSITIVE_INFINITY ? "Double.POSITIVE_INFINITY"
                 : d == Double.NEGATIVE_INFINITY ? "Double.NEGATIVE_INFINITY" : d < 0 ? "(" + d + ")" : Double.toString(d);
     }
+
+    private static String uint(long bits) { return "u(0x" + Long.toHexString(bits) + "L)"; }
+    private static String value(Network.In in) { return in.type() == Network.Type.UINT ? uint(UInts.bits(in.value)) : num(in.value); }
 
     private static String quote(String s) { return "\"" + s.replace("\t", "\\t") + "\""; }
     private static String join(List<String> xs) { return String.join(", ", xs); }

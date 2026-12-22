@@ -96,6 +96,14 @@ The results are ordinary nets. See `examples/nets.ndl` and section 8 of the manu
 A module's types, consts, nodes, funcs and nets are used as `Gates.name`. Modules may import
 other modules. Mistakes in a module are shown at the import line. See `examples/modules/`.
 
+### Whole numbers and random numbers
+
+`UInt` is a whole number of 64 bits without a sign, C's `unsigned long long`: `17u`, `0xff`, `+ - * / %`
+that wrap around, `bitand bitor bitxor bitnot shl shr`, and `uint(x)` and `num(a)` to change from and to
+`Float`. `examples/modules/Random.ndl` uses it for the random number generator `Ran`:
+
+    let rand = Random.Ran(seed: 17);              // rand.int64, rand.doub, rand.int32
+
 ### Arrays
 
 See `examples/xor.ndl`, a neural network that learns XOR while it runs.

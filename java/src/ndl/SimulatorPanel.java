@@ -93,6 +93,7 @@ final class SimulatorPanel extends JPanel {
                 case NUM -> GraphPanel.fmt(x.in().value);
                 case BOOL -> x.in().value != 0 ? "true" : "false";
                 case STR -> x.in().text == null ? "" : x.in().text;
+                case UINT -> UInts.text(x.in().value);
             })});
         graph.setNetwork(n);
         restart();
@@ -174,7 +175,12 @@ final class SimulatorPanel extends JPanel {
                         row[0] = time;
                         for (int k = 1; k < row.length; k++) {
                             Network.Terminal o = s.net.terminals.get(k - 1);
-                            row[k] = o.type() == Network.Type.STR ? Double.NaN : s.value(o.slot());   // text is not plotted
+                            double v = s.value(o.slot());
+                            row[k] = switch (o.type()) {
+                                case STR -> Double.NaN;             // text is not plotted
+                                case UINT -> UInts.toFloat(v);
+                                default -> v;
+                            };
                         }
                         rows.add(row);
                         if (rows.size() > 5000) rows.remove(0);

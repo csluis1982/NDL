@@ -44,6 +44,11 @@ public final class Lexer {
                 int e = pos;
                 while (Character.isLetterOrDigit(at(e)) || at(e) == '_') e++;
                 add(Token.Kind.IDENT, e);
+            } else if (wholeEnd() > 0) {
+                int e = wholeEnd();
+                boolean fits = true;
+                try { UInts.parse(src.substring(pos, e)); } catch (NumberFormatException x) { fits = false; }
+                add(fits ? Token.Kind.UINT : Token.Kind.BAD, e);
             } else if (digit(c) || c == '.' && digit(at(pos + 1))) {
                 int e = pos;
                 while (digit(at(e))) e++;
@@ -63,6 +68,18 @@ public final class Lexer {
         }
         add(Token.Kind.EOF, pos);
         return out;
+    }
+
+    /** Where a UInt that starts here ends (17u, 0xff, 0xffu), or -1 when there is none. */
+    private int wholeEnd() {
+        if (!digit(at(pos))) return -1;
+        boolean hex = at(pos) == '0' && (at(pos + 1) == 'x' || at(pos + 1) == 'X');
+        int from = hex ? pos + 2 : pos, e = from;
+        while (digit(at(e)) || hex && Character.digit(at(e), 16) >= 0 && at(e) < 128) e++;
+        if (e == from) return -1;
+        if (at(e) == 'u') e++;
+        else if (!hex) return -1;
+        return Character.isLetterOrDigit(at(e)) || at(e) == '_' ? -1 : e;
     }
 
     private static boolean digit(char c) { return c >= '0' && c <= '9'; }

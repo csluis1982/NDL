@@ -33,7 +33,7 @@ final class ArrayExpander {
     private List<Diag> diags;
     private final Map<String, Double> consts = new HashMap<>();
     /** const NAME = "text"; */
-    private final Map<String, Ast.Expr> texts = new HashMap<>();
+    private final Map<String, Ast.Expr> literals = new HashMap<>();
     private final Map<String, Sig> sigs = new HashMap<>();
     private final Map<String, List<int[]>> funcs = new HashMap<>();
     /** In the net being expanded: a let or net input that holds a node or net -> what it is. */
@@ -56,11 +56,11 @@ final class ArrayExpander {
     private void run() {
         for (Ast.Let c : ast.consts) {
             try {
-                if (consts.containsKey(c.name().text()) || texts.containsKey(c.name().text())) throw error(c.name(), "const '" + c.name().text() + "' is defined twice");
+                if (consts.containsKey(c.name().text()) || literals.containsKey(c.name().text())) throw error(c.name(), "const '" + c.name().text() + "' is defined twice");
                 Ast.Expr e = one(ex(c.value()), c.value().at());
-                if (e instanceof Ast.Str) { texts.put(c.name().text(), e); continue; }
+                if (e instanceof Ast.Str || e instanceof Ast.UInt) { literals.put(c.name().text(), e); continue; }
                 Double v = fold(e);
-                if (v == null) throw error(c.value().at(), "a const must be a number, true, false or \"text\", known before the program runs");
+                if (v == null) throw error(c.value().at(), "a const must be a number, a UInt such as 17u, true, false or \"text\", known before the program runs");
                 consts.put(c.name().text(), v);
             } catch (Stop s) { /* reported */ }
         }
@@ -387,12 +387,13 @@ final class ArrayExpander {
     }
 
     private Val ex(Ast.Expr e) {
-        if (e instanceof Ast.Num) return new One(e);
+        if (e instanceof Ast.Num || e instanceof Ast.UInt) return new One(e);
         if (e instanceof Ast.Var v) {
             Val b = scope.get(v.name());
             if (b != null) return b;
             Double c = consts.get(v.name());
-            if (c == null && texts.containsKey(v.name())) return new One(new Ast.Str(v.at(), ((Ast.Str) texts.get(v.name())).value()));
+            Ast.Expr k = c != null ? null : literals.get(v.name());
+            if (k != null) return new One(k instanceof Ast.Str s ? new Ast.Str(v.at(), s.value()) : new Ast.UInt(v.at(), ((Ast.UInt) k).bits()));
             return new One(c != null ? new Ast.Num(v.at(), c) : e);
         }
         if (e instanceof Ast.ArrayLit a) {
@@ -620,7 +621,7 @@ final class ArrayExpander {
         }
         if (e instanceof Ast.Call c) {
             Builtins.Fn f = Builtins.ALL.get(c.name());
-            if (f == null || f.arity() != c.args().size()) return null;
+            if (f == null || f.apply() == null || f.arity() != c.args().size()) return null;
             double[] a = new double[c.args().size()];
             for (int i = 0; i < a.length; i++) {
                 Double x = fold(c.args().get(i));
