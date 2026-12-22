@@ -1,0 +1,11 @@
+<resources>
+    <color name="ink">#1e293b</color>
+    <color name="blue">#0284c7</color>
+    <style name="Ndl" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/ink</item>
+        <item name="android:colorPrimaryDark">@color/ink</item>
+        <item name="android:colorAccent">@color/blue</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+</resources>
