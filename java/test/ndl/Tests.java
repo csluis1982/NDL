@@ -697,7 +697,22 @@ public final class Tests {
         is("jar equals simulator", got, want.toString());
     }
 
+    /** Where people write 0,5 the simulator must still show 0.5, since it reads the inputs back. */
+    private static void decimalPoint() {
+        java.util.Locale was = java.util.Locale.getDefault();
+        try {
+            java.util.Locale.setDefault(new java.util.Locale("pt", "BR"));
+            Network n = net("net N(p: Float = 0.5) -> (o: Float) { o = p * 2; }");
+            String shown = GraphPanel.fmt(n.externals().get(0).in().value);
+            is("a decimal point in every language", shown, "0.5000");
+            is("a shown input can be read back", shown.contains(",") ? "no" : out(n, Map.of("p", shown), 1, 1), 1.0);
+        } finally {
+            java.util.Locale.setDefault(was);
+        }
+    }
+
     public static void main(String[] a) throws Exception {
+        decimalPoint();
         is("netexamp c + a*b", out(file("netexamp.ndl"), Map.of("c", "5", "a", "3", "b", "4"), 1, 1), 17.0);
         is("call form", out(file("ex.ndl"), Map.of(), 1, 1), 33.0);
         is("eating", out(file("eating.ndl"), Map.of("wage_rate", "10"), 1, 1), 26.0);
