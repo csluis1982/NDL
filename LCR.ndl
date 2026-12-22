@@ -10,3 +10,4 @@ net Example(p: Num, q: Num, r: Num) -> (out: Num) {
     let sum     = Add(x: product, y: passed);   // sole output is implied
 
     out = sum;
+}
