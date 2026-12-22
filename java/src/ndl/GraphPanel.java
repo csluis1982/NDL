@@ -137,7 +137,7 @@ final class GraphPanel extends JPanel {
 
     static String fmt(double d) {
         if (Double.isNaN(d) || Double.isInfinite(d)) return Double.toString(d);
-        return d == Math.rint(d) && Math.abs(d) < 1e7 ? Long.toString((long) d) : String.format("%.4g", d);
+        return d == Math.rint(d) && Math.abs(d) < 1e7 ? Long.toString((long) d) : String.format(java.util.Locale.ROOT, "%.4g", d);
     }
 
     @Override protected void paintComponent(Graphics g0) {

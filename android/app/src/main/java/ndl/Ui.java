@@ -94,7 +94,7 @@ final class Ui {
         return new int[]{i, a.length() - i - k, b.length() - i - k};
     }
 
-    /** The same as GraphPanel.fmt of the desktop editor, but always with a point: NDL cannot read "0,5" back. */
+    /** The same as GraphPanel.fmt of the desktop editor. */
     static String fmt(double d) {
         if (Double.isNaN(d) || Double.isInfinite(d)) return Double.toString(d);
         return d == Math.rint(d) && Math.abs(d) < 1e7 ? Long.toString((long) d) : String.format(java.util.Locale.ROOT, "%.4g", d);
