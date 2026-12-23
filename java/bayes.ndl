@@ -1,0 +1,78 @@
+/*
+Bayes.ndl
+Description: An example of Bayes Theorem.
+Problem: We have 3 dice of 4, 6, 8 sides each.
+One of the dice is rolled without our knowledge of which it was.
+So, it could be the 4 or 6 or 8 sided.
+The person who rolled the die tells us that the number that came out was x.
+Based on x, we want to know the probability of what die was chosen at first.
+Purpose: To print all the Bayesian steps probabilities.
+
+The first step is the problem above. In each later step the same die is rolled again,
+and what we believed after the last roll is the prior of the next one.
+
+Run: java -jar ../ndl.jar run bayes.ndl --steps 10 seed=17
+*/
+
+import Random;
+
+// Picks one of the dice in the first step, keeps it, and rolls it in every step.
+net Roll(seed: UInt = 17) -> (sides: Float, x: Float) {
+	let pick = Random.Ran(seed: seed);
+	let rand = Random.Ran(seed: seed + 1);       // its own numbers
+	let dice = [4, 6, 8];
+	let n = n + 1;                               // 1 in the first step
+	let secret = n == 1 ? dice[num(pick.int64 % 3)] : secret;
+	sides = secret;
+	x = floor(rand.doub * secret) + 1;           // 1 to sides
+}
+
+// The chance that a die with this many sides gives x. A 4 sided die never gives a 5.
+func likelihood(x: Float, sides: Float) -> (p: Float) { p = x <= sides ? 1 / sides : 0; }
+
+// Bayes: P(die | x) = P(x | die) * P(die) / P(x)
+net Bayes(x: Float, d4: Float, d6: Float, d8: Float)
+		-> (like4: Float, like6: Float, like8: Float, total: Float, fin4: Float, fin6: Float, fin8: Float) {
+	let l4 = likelihood(x, 4);
+	let l6 = likelihood(x, 6);
+	let l8 = likelihood(x, 8);
+	let newprob4 = d4 * l4;
+	let newprob6 = d6 * l6;
+	let newprob8 = d8 * l8;
+	let totalprob = newprob4 + newprob6 + newprob8;     // P(x)
+	like4 = l4;
+	like6 = l6;
+	like8 = l8;
+	total = totalprob;
+	fin4 = newprob4 / totalprob;
+	fin6 = newprob6 / totalprob;
+	fin8 = newprob8 / totalprob;
+}
+
+net Main(seed: UInt = 17)
+		-> (secret: Float, x: Float,
+		    prior4: Float, prior6: Float, prior8: Float,
+		    like4: Float, like6: Float, like8: Float, total: Float,
+		    post4: Float, post6: Float, post8: Float) {
+	let die = Roll(seed: seed);
+
+	// Every die is equally likely at first. After that, bayes is read from the step before.
+	let n = n + 1;
+	let p4 = n == 1 ? 1 / 3 : bayes.fin4;
+	let p6 = n == 1 ? 1 / 3 : bayes.fin6;
+	let p8 = n == 1 ? 1 / 3 : bayes.fin8;
+	let bayes = Bayes(x: die.x, d4: p4, d6: p6, d8: p8);
+
+	secret = die.sides;                          // only to check the answer: we do not know it
+	x = die.x;
+	prior4 = p4;
+	prior6 = p6;
+	prior8 = p8;
+	like4 = bayes.like4;
+	like6 = bayes.like6;
+	like8 = bayes.like8;
+	total = bayes.total;
+	post4 = bayes.fin4;
+	post6 = bayes.fin6;
+	post8 = bayes.fin8;
+}
