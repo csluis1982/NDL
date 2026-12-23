@@ -59,7 +59,7 @@ int main(void) {
     // 5. Position cursor further down for shell prompt readability
     unistd_printf("\033[12;1H");
     
-    unistd_printf("\033[9;5H\033[44;12;10;10;10mTHIS IS A WARMING UP - THIS CODE IS GLP LICENSED\033[0m\n");
+    unistd_printf("\033[9;5H\033[44;12;10;10;10mTHIS IS A WARMING UP - THIS CODE IS MIT LICENSED\033[0m\n");
 
 
     // Register signal handlers for clean exit
