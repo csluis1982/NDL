@@ -142,7 +142,7 @@ final class Lambdas {
             if (f.lambda().params() != null) own.putAll(codes(f.lambda().params()));
             if (f.inputs() != null) f.inputs().forEach(i -> own.put(i.name().text(), code(i.name())));
             Ast.Expr e = top(f.lambda().body(), new Bind(own, global), f.name().text());
-            if (e != null) ast.funcs.set(k, new Ast.Func(f.name(), new Ast.Lambda(f.lambda().params(), e), f.inputs()));
+            if (e != null) ast.funcs.set(k, new Ast.Func(f.name(), new Ast.Lambda(f.lambda().params(), e), f.inputs(), f.result()));
         }
         for (Ast.NetDecl d : ast.nets) net(d);
     }
@@ -259,6 +259,8 @@ final class Lambdas {
             for (Ast.Expr a : c.args()) as.add(arg(norm(a, s), a, c.name()));
             return made(new Ast.NodeCall(c.at(), c.name(), c.argNames(), as));
         }
+        if (e instanceof Ast.Obj o) return made(new Ast.Obj(o.at(), o.type(), o.names(), nums(o.args(), s)));
+        if (e instanceof Ast.With w) return made(new Ast.With(w.at(), num(w.base(), s), w.names(), nums(w.args(), s)));
         if (e instanceof Ast.Unary u) return made(new Ast.Unary(u.at(), u.op(), num(u.arg(), s)));
         if (e instanceof Ast.Binary b) return made(new Ast.Binary(b.at(), b.op(), num(b.left(), s), num(b.right(), s)));
         if (e instanceof Ast.Cond c) {
@@ -298,6 +300,8 @@ final class Lambdas {
         long n = 1;
         if (e instanceof Ast.Call c) for (Ast.Expr a : c.args()) n += size(a);
         else if (e instanceof Ast.NodeCall c) for (Ast.Expr a : c.args()) n += size(a);
+        else if (e instanceof Ast.Obj o) for (Ast.Expr a : o.args()) n += size(a);
+        else if (e instanceof Ast.With w) { n += size(w.base()); for (Ast.Expr a : w.args()) n += size(a); }
         else if (e instanceof Ast.Unary u) n += size(u.arg());
         else if (e instanceof Ast.Binary b) n += size(b.left()) + size(b.right());
         else if (e instanceof Ast.Cond c) n += size(c.test()) + size(c.yes()) + size(c.no());
@@ -311,6 +315,12 @@ final class Lambdas {
     }
 
     private Ast.Expr num(Ast.Expr e, Scope s) { return need(norm(e, s), e.at(), "this"); }
+
+    private List<Ast.Expr> nums(List<Ast.Expr> es, Scope s) {
+        List<Ast.Expr> out = new ArrayList<>();
+        for (Ast.Expr e : es) out.add(num(e, s));
+        return out;
+    }
 
     /** An argument of a func, node or built-in, which takes numbers only. */
     private Ast.Expr arg(Val v, Ast.Expr at, String callee) {
@@ -429,6 +439,8 @@ final class Lambdas {
         if (e instanceof Ast.Fn || e instanceof Ast.Apply) return true;
         if (e instanceof Ast.Call c) return c.args().stream().anyMatch(Lambdas::has);
         if (e instanceof Ast.NodeCall c) return c.args().stream().anyMatch(Lambdas::has);
+        if (e instanceof Ast.Obj o) return o.args().stream().anyMatch(Lambdas::has);
+        if (e instanceof Ast.With w) return has(w.base()) || w.args().stream().anyMatch(Lambdas::has);
         if (e instanceof Ast.Unary u) return has(u.arg());
         if (e instanceof Ast.Binary b) return has(b.left()) || has(b.right());
         if (e instanceof Ast.Cond c) return has(c.test()) || has(c.yes()) || has(c.no());

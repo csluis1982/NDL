@@ -59,6 +59,7 @@ final class Modules {
             for (Ast.Let c : ast.consts) names.add(c.name().text());
             for (Ast.Let l : ast.lambdas) names.add(l.name().text());
             for (Ast.Alias a : ast.aliases) types.add(a.name().text());
+            for (Ast.Record a : ast.records) types.add(a.name().text());
         }
     }
 
@@ -112,6 +113,7 @@ final class Modules {
         root.consts.addAll(0, all.consts);
         root.lambdas.addAll(0, all.lambdas);
         root.aliases.addAll(0, all.aliases);
+        root.records.addAll(0, all.records);
         root.typesUsed.addAll(0, all.typesUsed);
         Map<Ast.NetDecl, Ast.NetOp> ops = new LinkedHashMap<>(all.netOps);
         ops.putAll(root.netOps);
@@ -186,6 +188,8 @@ final class Modules {
         for (Ast.Let c : a.consts) into.consts.add(new Ast.Let(r.decl(c.name()), r.expr(c.value(), Set.of()), null));
         for (Ast.Let l : a.lambdas) into.lambdas.add(new Ast.Let(r.decl(l.name()), r.expr(l.value(), Set.of())));
         for (Ast.Alias x : a.aliases) into.aliases.add(new Ast.Alias(r.decl(x.name()), r.type(x.target())));
+        for (Ast.Record x : a.records) into.records.add(new Ast.Record(r.decl(x.name()), x.fields().stream()
+                .map(f -> new Ast.Field(f.name(), r.type(f.type()), r.exprs(f.dims(), Set.of()))).toList()));
         for (Token t : a.typesUsed) into.typesUsed.add(r.type(t));
         for (Ast.NodeDecl d : a.nodes) {
             Ast.NodeDecl n = new Ast.NodeDecl(r.decl(d.name));
@@ -259,6 +263,7 @@ final class Modules {
         }
 
         Token type(Token t) {
+            if (t.text().startsWith(Types.REF)) return Modules.tok(t, Types.REF + type(Modules.tok(t, t.text().substring(Types.REF.length()))).text());
             if (types.contains(t.text())) return Modules.tok(t, prefix + "." + t.text());
             known(t, t.text(), true);
             return t;
@@ -323,6 +328,8 @@ final class Modules {
                 else known(c.at(), name, false);
                 return new Ast.NodeCall(c.at(), name, c.argNames(), c.args().stream().map(in).toList());
             }
+            if (e instanceof Ast.Obj o) return new Ast.Obj(o.at(), type(Modules.tok(o.at(), o.type())).text(), o.names(), o.args().stream().map(in).toList());
+            if (e instanceof Ast.With w) return new Ast.With(w.at(), in.apply(w.base()), w.names(), w.args().stream().map(in).toList());
             if (e instanceof Ast.Unary u) return new Ast.Unary(u.at(), u.op(), in.apply(u.arg()));
             if (e instanceof Ast.Binary b) return new Ast.Binary(b.at(), b.op(), in.apply(b.left()), in.apply(b.right()));
             if (e instanceof Ast.Cond c) return new Ast.Cond(c.at(), in.apply(c.test()), in.apply(c.yes()), in.apply(c.no()));

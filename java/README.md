@@ -138,4 +138,23 @@ See `examples/xor.ndl`, a neural network that learns XOR while it runs.
 - **Outside:** the inputs and outputs are numbered, as in `x[0]` and `out[1]`. Set them with `"x[0]=3"` on the command line.
   Each element is its own node in the graph.
 
+### Objects and references
+
+See `examples/bst_objects.ndl`, a binary search tree.
+
+    type Tree = { key: Num, left: Ref Tree, right: Ref Tree };
+
+    let leaf = Tree { key: 3, left: none, right: none };   // every field gets a value
+    let more = leaf with { key: 4 };                       // a copy with another key
+    let nodes = [leaf, Tree { key: 8, left: 0, right: none }];
+    let r = nodes[1].left;                                 // a reference: which object of the array
+    let k = r == none ? 0 : nodes[r].key;                  // read it from the array
+
+- **Objects** go in and out of nodes, nets, funcs and lambdas. Fields can be arrays and other objects.
+  Outside, each field has its own name, as in `v.x`.
+- **References** are positions in an array of objects. They never mix with numbers: `num(r)` gives the
+  position (-1 for `none`) and `ref(n)` makes a reference from a number.
+- **Fixed room:** there is no "new"; the size of the array is the most objects there can be.
+- Both are gone once the program is compiled: wires still carry one value each.
+
 Files in the old syntax (`Node A { in: ... }`) still open and run. One file cannot mix both.

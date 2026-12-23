@@ -711,6 +711,118 @@ public final class Tests {
         }
     }
 
+    // ---- objects and references ----
+    private static final String OBJ = "type Num = Float; type Vec = { x: Num, y: Num }; type Tree = { key: Num, left: Ref Tree, right: Ref Tree }; "
+            + "func add(a: Vec, b: Vec) -> (r: Vec) { r = Vec { x: a.x + b.x, y: a.y + b.y }; } "
+            + "node Leaf(k: Num) -> (n: Tree) { n = Tree { key: k, left: none, right: none }; } "
+            + "net Account(deposit: Num) -> (balance: Num) { let b = b + deposit; balance = b; } ";
+    private static Network obj(String b) { return net(OBJ + "net N(p: Num = 4, k: Num = 1) -> (out: Num) { " + b + " }"); }
+    private static void badObj(String b, String part) { fails(OBJ + "net N(p: Num = 4, k: Num = 1) -> (out: Num) { " + b + " }", part); }
+
+    private static void objects() throws Exception {
+        is("a field", out(obj("let v = Vec { y: 2, x: p }; out = v.x * 10 + v.y;"), Map.of(), 1, 1), 42.0);
+        is("with", out(obj("let v = Vec { x: p, y: 2 } with { y: 7 }; out = v.x * 10 + v.y;"), Map.of(), 1, 1), 47.0);
+        is("a func gives an object", out(obj("let v = Vec { x: p, y: 2 }; out = add(add(v, v), v).y;"), Map.of(), 1, 1), 6.0);
+        is("a choice of objects", out(obj("out = (p > 3 ? Vec { x: 1, y: 2 } : Vec { x: 3, y: 4 }).y;"), Map.of("p", "1"), 1, 1), 4.0);
+        is("a node that gives an object", out(obj("let l = Leaf(k: p); out = l.n.key + (l.n.left == none);"), Map.of(), 1, 1), 5.0);
+        is("a field reads the object before", out(obj("let v = Vec { x: v.x + 1, y: v.x }; out = v.y;"), Map.of(), 4, 1), 3.0);
+        is("a lambda on an object", out(obj("let f = \\v. v.x * v.y; out = f(Vec { x: p, y: 3 });"), Map.of(), 1, 1), 12.0);
+        is("equal objects", out(obj("let a = Vec { x: 1, y: p }; out = (a == Vec { x: 1, y: 4 }) + 2 * (a != Vec { x: 1, y: 5 });"), Map.of(), 1, 1), 3.0);
+        is("one field of every element", out(obj("let vs = [Vec { x: i, y: p } for i in 0..4]; out = sum(vs.x) + vs[k].y;"), Map.of(), 1, 1), 10.0);
+        is("choose a net while running", out(obj("let acc = [Account(deposit: 10 * i) for i in 0..3]; out = acc[k].balance;"), Map.of("k", "2"), 3, 1), 60.0);
+        is("inputs and outputs of the net", net(OBJ + "net N(v: Vec, r: Ref Tree) -> (w: Vec) { w = r == none ? v : add(v, v); }").externals()
+                .stream().map(Network.External::name).toList(), List.of("v.x", "v.y", "r"));
+        is("a Ref input starts at none", out(net(OBJ + "net N(r: Ref Tree) -> (o: Num) { o = num(r); }"), Map.of(), 1, 1), -1.0);
+        is("fields may be UInts, Strings and arrays", out(net("type A = { u: UInt, s: String, v: Float[2] }; net N() -> (o: Float) "
+                + "{ let a = A { u: 3, s: \"abc\", v: [1, 2] }; let b = a with { s: a.s + str(a.u) }; o = len(b.s) + b.v[1]; }"), Map.of(), 1, 1), 6.0);
+        is("a String field stays a String after a lambda is used", out(net("type A = { s: String }; id = \\x. x; func f(a: A) -> (r: String) { r = a.s + \"!\"; } "
+                + "net N() -> (o: Float) { o = len(f(id(A { s: \"ab\" }))); }"), Map.of(), 1, 1), 3.0);
+
+        String two = "let ts = [Tree { key: 5, left: 1, right: none }, Tree { key: 6, left: none, right: 0 }]; ";
+        is("follow a reference", out(obj(two + "let r = ts[0].left; out = ts[r].key;"), Map.of(), 1, 1), 6.0);
+        is("none read through is none", out(obj(two + "let r = ts[p].left; let s = ts[r].left; out = num(s);"), Map.of("p", "1"), 1, 1), -1.0);
+        is("the type of a reference goes round a loop", out(obj(two + "let cur = next; let c = ts[cur].left; let next = c == none ? cur : c; out = num(cur);"), Map.of(), 3, 1), 1.0);
+        is("ref of a number", out(obj(two + "let r: Ref Tree = ref(p); out = ts[r].key + (ref(-3) == none);"), Map.of("p", "1.5"), 1, 1), 7.0);
+        is("a reference in a plain array", out(obj(two + "let d = [7, 9]; out = d[ts[0].left] + d[ts[k].right];"), Map.of(), 1, 1), 16.0);
+        same(obj(two + "let cur = next; let c = ts[cur].left; let next = c == none ? cur : c; out = ts[cur].key;"), 3);
+        is("a type may have another name", out(net(OBJ + "type T = Tree; type Link = Ref T; net N(r: Link = 0) -> (o: Num) { let ts: T[1] = [T { key: 3, left: r, right: none }]; o = ts[ts[0].left].key; }"), Map.of(), 1, 1), 3.0);
+
+        badObj("let v = Vec { x: 1 }; out = v.x;", "missing field y");
+        badObj("let v = Vec { x: 1, y: 2, z: 3 }; out = v.x;", "'Vec' has no field 'z'");
+        badObj("let v = Vec { x: 1, x: 2, y: 3 }; out = v.x;", "given twice");
+        badObj("let v = Vec { x: 1, y: 2 }; out = v.q;", "'Vec' has no field 'q'; it has x, y");
+        badObj("let v = Vec { x: 1, y: 2 }; out = v;", "but gets a Vec");
+        badObj("let v = Vec { x: 1, y: 2 }; out = v + 1;", "not on a Vec");
+        badObj("let v = Nope { x: 1 }; out = 1;", "'Nope' is not an object type");
+        badObj("let v = p with { x: 1 }; out = 1;", "this is one number");
+        badObj("let v = p > 1 ? Vec { x: 1, y: 2 } : 0; out = v.x;", "the two sides of ? :");
+        badObj(two + "let r = ts[0].left; out = r + 1;", "not on a reference");
+        badObj(two + "let r = ts[0].left; out = r;", "num(...) turns a reference");
+        badObj(two + "let r = ts[0].left; out = r == p;", "cannot compare a Ref Tree and one number");
+        badObj(two + "let r = ts[0].left; out = r ? 1 : 2;", "compare it, as in r != none");
+        badObj(two + "let r = ts[0].left; out = r.key;", "read the object from its array");
+        badObj(two + "let r: Ref Tree = p; out = num(r);", "or ref(...) of a number");
+        badObj(two + "let r = p > 1 ? ts[0].left : p; out = num(r);", "or ref(...) of a number");
+        badObj(two + "let vs = [Vec { x: 1, y: 2 }]; out = vs[ts[k].left].x;", "a Ref Tree cannot pick from an array[1] of Vec");
+        badObj("let t = Tree { key: 1, left: -1, right: none }; out = t.key;", "but gets one number");
+        badObj(two + "out = ts[none].key;", "none points to nothing");
+        fails("type A = { a: A }; net N() -> (o: Float) { o = 1; }", "would never end; use Ref A");
+        fails("type A = { b: B }; type B = { a: A[2] }; net N() -> (o: Float) { o = 1; }", "would never end");
+        fails("type A = { a: Nope }; net N() -> (o: Float) { o = 1; }", "unknown type 'Nope'");
+        fails("type A = Ref Float; net N() -> (o: Float) { o = 1; }", "'Float' is not an object type");
+        fails("type A = Ref A; net N() -> (o: Float) { o = 1; }", "'A' is not an object type");
+        fails("type A = { }; net N() -> (o: Float) { o = 1; }", "has no fields");
+        fails("type A = { x: Float, x: Float }; net N() -> (o: Float) { o = 1; }", "repeated");
+        fails("type A = { x: Float }; type A = Float; net N() -> (o: Float) { o = 1; }", "defined twice");
+        fails(OBJ + "net N(v: Vec = 1) -> (o: Num) { o = v.x; }", "cannot have a default");
+        fails(OBJ + "net N(v: Num = none) -> (o: Num) { o = v; }", "cannot start at none");
+        fails("type A = { s: String }; net N() -> (o: Float) { let a = A { s: 1 }; o = len(a.s); }", "is a String but gets a number");
+        is("an unused object warns once", Compiler.check(OBJ + "net N() -> (o: Num) { let v = Vec { x: 1, y: 2 }; o = 1; }").diags().stream()
+                .map(Diag::message).toList(), List.of("'v' is never used"));
+
+        String ops = OBJ + "net A(v: Vec) -> (r: Ref Tree, w: Vec) { let u = add(v, v); r = ref(u.x); w = u; } net B(v: Vec) -> (r: Ref Tree) { r = ref(v.x); } ";
+        Network m = net(ops + "net M = merge(A, B);");
+        is("merge keeps objects", m.terminals.stream().map(Network.Terminal::label).toList(), List.of("A_r", "w.x", "w.y", "B_r"));
+        is("split keeps objects", net(ops + "net S = split(A, w);").terminals.size(), 2);
+        is("compare references", out(net(ops + "net C = compare(A, B);"), Map.of("v.x", "0"), 1, 1), 1.0);
+        fails(ops + "net A2(v: Vec) -> (w: Vec) { w = v; } net C = compare(A, A2);", "cannot yet compare objects");
+        fails(ops + "net D(v: Ref Tree) -> (r: Num) { r = 1; } net C = merge(A, D);", "cannot share it");
+
+        Path dir = Files.createTempDirectory("ndl");
+        Files.writeString(dir.resolve("Lib.ndl"), "module Lib; const N = 2; type P = { a: Float, next: Ref P, v: Float[N] }; "
+                + "func make(a: Float) -> (p: P) { p = P { a: a, next: none, v: [a, a] }; }");
+        Compiler.Result r = Compiler.check("import Lib as L; type Q = L.P; net N() -> (o: Float) { let ps: Q[2] = [L.make(3), L.P { a: 1, next: 0, v: [1, 2] }]; "
+                + "o = ps[ps[1].next].v[1] * 10 + (ps[0] with { a: 9 }).a; }", dir.resolve("main.ndl"));
+        is("objects from a module " + r.diags(), r.ok() ? out(r.network(), Map.of(), 1, 1) : -1.0, 39.0);
+        Files.delete(dir.resolve("Lib.ndl"));
+        Files.delete(dir);
+
+        String src = Files.readString(Path.of("examples/bst_objects.ndl"));
+        is("bst_objects has no mistakes or warnings", Compiler.check(src).diags().toString(), "[]");
+        Network a = net(src), b = fresh("bst.ndl");
+        String diff = "";
+        for (String find : new String[]{"7", "14", "2"}) {
+            Simulation x = new Simulation(a, 1), y = new Simulation(b, 1);
+            x.setInput("find", find);
+            y.setInput("find", find);
+            for (int step = 0; step < 45; step++) {
+                if (step == 38) { x.setInput("find", "13"); y.setInput("find", "13"); }
+                x.step();
+                y.step();
+                for (int j = 0; j < 16; j++) for (String f : new String[]{"key", "left", "right"})
+                    if (value(a, x, "tree[" + j + "]." + f) != value(b, y, f + "[" + j + "]")) diff += " " + f + j + "@" + step;
+                for (String f : new String[]{"size", "inserting", "found", "done"}) if (value(a, x, f) != value(b, y, f)) diff += " " + f + "@" + step;
+            }
+        }
+        is("bst_objects makes the same tree as bst", diff, "");
+        same(a, 30);
+        sameC(a, 30);
+    }
+
+    private static double value(Network n, Simulation s, String label) {
+        return s.value(n.terminals.stream().filter(t -> t.label().equals(label)).findFirst().orElseThrow().slot());
+    }
+
     public static void main(String[] a) throws Exception {
         decimalPoint();
         is("netexamp c + a*b", out(file("netexamp.ndl"), Map.of("c", "5", "a", "3", "b", "4"), 1, 1), 17.0);
@@ -770,6 +882,7 @@ public final class Tests {
         lambdas();
         types();
         uints();
+        objects();
         System.out.println(count - bad + " of " + count + " checks passed");
         System.exit(bad == 0 ? 0 : 1);
     }

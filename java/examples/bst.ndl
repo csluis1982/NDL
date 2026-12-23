@@ -1,7 +1,8 @@
 // A binary search tree.
 //
-// NDL has no pointers, no null and no recursion: a net is a fixed set of boxes that all work
-// at once, every step. So the tree lives in arrays, and a node is a position in them:
+// A net is a fixed set of boxes that all work at once, every step, with no recursion. So the
+// tree lives in arrays, and a node is a position in them (bst_objects.ndl does the same with
+// objects and references):
 //
 //   key[j]    the key stored in node j
 //   left[j]   the position of its left child, or -1 for none
