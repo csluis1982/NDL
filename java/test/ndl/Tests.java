@@ -823,6 +823,134 @@ public final class Tests {
         return s.value(n.terminals.stream().filter(t -> t.label().equals(label)).findFirst().orElseThrow().slot());
     }
 
+    // ---- the scatter plot ----
+    private static Fit fit(Fit.Kind k, double from, double to, java.util.function.DoubleUnaryOperator f) {
+        double[] x = java.util.stream.IntStream.range(0, 40).mapToDouble(i -> from + (to - from) * i / 39).toArray();
+        return Fit.of(k, x, java.util.Arrays.stream(x).map(f).toArray());
+    }
+
+    private static void fits(Fit.Kind k, double from, double to, String equation, java.util.function.DoubleUnaryOperator f) {
+        Fit t = fit(k, from, to, f);
+        is(k + " fit " + t.problem(), t.equation(), equation);
+        is(k + " r2", t.r2() > 1 - 1e-9, true);
+        double at = from + (to - from) * 0.37;
+        is(k + " value", t.curve() != null && Math.abs(t.curve().applyAsDouble(at) - f.applyAsDouble(at)) <= 1e-6 * (1 + Math.abs(f.applyAsDouble(at))), true);
+    }
+
+    private static void scatter() throws Exception {
+        fits(Fit.Kind.LINE, 0, 10, "y = 2 x + 3", x -> 2 * x + 3);
+        fits(Fit.Kind.LINE, 1e6, 1e6 + 1, "y = -0.5 x", x -> -0.5 * x);
+        fits(Fit.Kind.QUADRATIC, -3, 5, "y = -1 x² + 4", x -> 4 - x * x);
+        fits(Fit.Kind.CUBIC, -2, 2, "y = 1 x³ - 2 x + 0.5", x -> x * x * x - 2 * x + 0.5);
+        fits(Fit.Kind.EXPONENTIAL, 0, 4, "y = 3 exp(-1.5 x)", x -> 3 * Math.exp(-1.5 * x));
+        fits(Fit.Kind.EXPONENTIAL, 0, 4, "y = -2 exp(0.5 x)", x -> -2 * Math.exp(0.5 * x));
+        fits(Fit.Kind.POWER, 1, 9, "y = 5 x^0.5", x -> 5 * Math.sqrt(x));
+        fits(Fit.Kind.POWER, 1, 9, "y = 5 x^(-2)", x -> 5 / (x * x));
+        fits(Fit.Kind.LOGARITHM, 1, 9, "y = 2 ln(x) - 1", x -> 2 * Math.log(x) - 1);
+        for (double s : new double[]{0.2, 1.5, 6})
+            fits(Fit.Kind.BELL, 0, 10, "y = 0.25 exp(-(x - m)² / (2 s²)),  m = 5,  s = " + Fit.num(s), x -> 0.25 * Math.exp(-Math.pow((x - 5) / s, 2) / 2));
+
+        // By hand: (1,1) (2,3) (3,2) (4,5) has the line 1.1 x + 0, and r2 = 1.21 * 5 / 8.75.
+        Fit hand = Fit.of(Fit.Kind.LINE, new double[]{1, 2, 3, 4}, new double[]{1, 3, 2, 5});
+        is("line through scattered points", hand.equation(), "y = 1.1 x");
+        is("its r2", Math.abs(hand.r2() - 6.05 / 8.75) < 1e-12, true);
+        is("its error", Math.abs(hand.error() - Math.sqrt(2.7 / 4)) < 1e-12, true);
+        is("least squares cannot be bettered", betterable(), "");
+        is("all y equal", fit(Fit.Kind.LINE, 0, 1, x -> 7).equation() + fit(Fit.Kind.LINE, 0, 1, x -> 7).r2(), "y = 7NaN");
+        is("one x", Fit.of(Fit.Kind.LINE, new double[]{2, 2}, new double[]{1, 3}).problem(), "needs points at 2 different x or more");
+        is("no points", Fit.of(Fit.Kind.BELL, new double[0], new double[0]).problem(), "needs points at 3 different x or more");
+        is("power of 0", fit(Fit.Kind.POWER, 0, 1, x -> x).problem(), "needs every x above 0");
+        for (Fit.Kind k : Fit.Kind.values()) for (double big : new double[]{1e-300, 1e150, 1e300}) {
+            Fit t = Fit.of(k, new double[]{1, 2, 3, 4, 5}, new double[]{big, 0, -big, big, 3 * big});   // must give an answer or a reason, never hang
+            is(k + " of " + big, t.curve() != null || t.problem() != null, true);
+        }
+
+        ScatterPanel p = new ScatterPanel();
+        paint(p, null);                                       // nothing loaded yet
+        List<double[]> rows = new ArrayList<>();
+        List<String> names = java.util.Arrays.asList("t", "x", "y", null, "c");
+        p.reset(names, rows);
+        paint(p, null);
+        is("outputs x and y are chosen", p.xs.getSelectedItem() + " " + p.ys.getSelectedItem() + " " + p.curves.getSelectedItem(), "x y Line");
+        is("a text output is not offered", p.xs.getItemCount(), 4);
+        for (int i = 0; i < 50; i++) rows.add(new double[]{i, 50 - i, 2.0 * (50 - i) + 1, Double.NaN, i == 7 ? Double.NaN : 100});
+        p.refresh();
+        is("the panel fits a line", p.result.getText(), "y = 2 x + 1     R² = 1.0000     typical error 0     50 points");
+        is("the picture has dots and a curve", paint(p, new java.awt.Point(300, 250)), "dots curve");
+        p.curves.setSelectedItem("Output c");
+        is("an output as the curve", p.result.getText().startsWith("curve: c     R² = "), true);
+        paint(p, null);
+        p.ys.setSelectedItem("c");
+        is("points that are not numbers", p.result.getText().endsWith("49 points (1 left out: not a number)"), true);
+        p.reset(java.util.Arrays.asList("t", "a", "b"), rows);
+        is("another program", p.xs.getSelectedItem() + " " + p.ys.getSelectedItem(), "a b");
+        p.reset(List.of("t", "x"), new ArrayList<>());
+        is("one output goes over time", p.xs.getSelectedItem() + " " + p.ys.getSelectedItem(), "t x");
+        for (double[] v : new double[][]{{5, 5}, {-1e308, 1e308}, {1e-200, 2e-200}, {1e15, 1e15 + 1}, {0, 0}}) {
+            rows.clear();
+            for (double x : v) rows.add(new double[]{x, x, x});
+            p.reset(List.of("t", "a", "b"), rows);
+            paint(p, new java.awt.Point(360, 280));
+        }
+        is("round ticks", ScatterPanel.Axis.of(new double[]{0, 10}).ticks().toString(), "[0.0, 2.0, 4.0, 6.0, 8.0, 10.0]");
+
+        Path file = Path.of("examples/modules/scatter.ndl");
+        Compiler.Result r = Compiler.check(Files.readString(file), file);
+        is("scatter example", r.diags().toString(), "[]");
+        Simulation s = new Simulation(r.network(), 0.001);
+        double[][] v = new double[4][2000];
+        for (int i = 0; i < 2000; i++) {
+            s.step();
+            v[0][i] = value(r.network(), s, "x"); v[1][i] = value(r.network(), s, "y");
+            v[2][i] = value(r.network(), s, "bell"); v[3][i] = value(r.network(), s, "density");
+        }
+        Fit line = Fit.of(Fit.Kind.LINE, v[0], v[1]), bell = Fit.of(Fit.Kind.BELL, v[0], v[2]);
+        is("the example's line is found", Math.abs(line.curve().applyAsDouble(0) - 3) < 0.3 && Math.abs(line.curve().applyAsDouble(10) - 23) < 0.3, true);
+        is("its noise is found", Math.abs(line.error() - 1.5) < 0.1, true);
+        is("the example's bell is found", Fit.r2(java.util.Arrays.stream(v[0]).map(bell.curve()).toArray(), v[3]) > 0.999, true);
+    }
+
+    /** Moves each fit a little: the sum of squares must never get smaller. */
+    private static String betterable() {
+        java.util.Random random = new java.util.Random(5);
+        double[] x = new double[60], y = new double[60];
+        for (int i = 0; i < 60; i++) { x[i] = 1 + 9 * random.nextDouble(); y[i] = 4 * Math.exp(-Math.pow((x[i] - 5) / 2, 2) / 2) + 0.3 * random.nextGaussian(); }
+        StringBuilder bad = new StringBuilder();
+        for (Fit.Kind k : Fit.Kind.values()) {
+            Fit f = Fit.of(k, x, y);
+            double least = f.error();
+            for (double by : new double[]{-1e-3, 1e-3}) {
+                java.util.List<java.util.function.DoubleUnaryOperator> near = List.of(v -> f.curve().applyAsDouble(v) * (1 + by),
+                        k == Fit.Kind.POWER || k == Fit.Kind.LOGARITHM ? v -> f.curve().applyAsDouble(v * (1 + by)) : v -> f.curve().applyAsDouble(v + by));
+                for (var g : near) if (Fit.error(java.util.Arrays.stream(x).map(g).toArray(), y) < least) bad.append(k).append(' ');
+            }
+        }
+        return bad.toString();
+    }
+
+    /** Draws the panel without a window, and says whether the colours of the dots and the curve are in it. */
+    private static String paint(ScatterPanel p, java.awt.Point mouse) {
+        p.setSize(720, 560);
+        lay(p);
+        p.point(mouse);
+        var image = new java.awt.image.BufferedImage(720, 560, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var g = image.createGraphics();
+        p.paint(g);
+        g.dispose();
+        boolean dots = false, curve = false;
+        for (int x = 0; x < 720; x++) for (int y = 100; y < 560; y++) {
+            int c = image.getRGB(x, y) & 0xffffff;
+            dots |= c == 0x0284c7;
+            curve |= c == 0xc2410c;
+        }
+        return (dots ? "dots" : "") + (curve ? " curve" : "");
+    }
+
+    private static void lay(java.awt.Container c) {
+        c.doLayout();
+        for (java.awt.Component x : c.getComponents()) if (x instanceof java.awt.Container y) lay(y);
+    }
+
     public static void main(String[] a) throws Exception {
         decimalPoint();
         is("netexamp c + a*b", out(file("netexamp.ndl"), Map.of("c", "5", "a", "3", "b", "4"), 1, 1), 17.0);
@@ -883,6 +1011,7 @@ public final class Tests {
         types();
         uints();
         objects();
+        scatter();
         System.out.println(count - bad + " of " + count + " checks passed");
         System.exit(bad == 0 ? 0 : 1);
     }

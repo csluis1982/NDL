@@ -1,0 +1,28 @@
+// Points around a curve, for the scatter plot window. Uses the module Random.ndl.
+//
+// Load it with F5, open Simulate > Scatter Plot (Ctrl+P), and run it with F6: each step adds a point.
+//   x and y         points around the line y = 2 x + 3. The curve "Line" finds the 2 and the 3 again.
+//   x and bell      points around a normal distribution with mean 5 and spread 1.5: "Bell curve (normal)"
+//   curve           choose "Output line" or "Output density" to see the true curve instead of a fit
+import Random;
+type Num = Float;
+
+net Scatter(slope: Num = 2, start: Num = 3, noise: Num = 1.5, mean: Num = 5, spread: Num = 1.5)
+    -> (x: Num, y: Num, line: Num, bell: Num, density: Num) {
+    let a = Random.Ran(seed: 1);
+    let b = Random.Ran(seed: 2);
+    let c = Random.Ran(seed: 3);
+
+    // Two even random numbers make one with a normal distribution, around 0 with spread 1 (Box-Muller).
+    let e = sqrt(-2 * log(b.doub)) * cos(2 * PI * c.doub);
+
+    let at = 10 * a.doub;                       // anywhere from 0 to 10
+    let true_line = slope * at + start;
+    let p = exp(-((at - mean) / spread) ^ 2 / 2) / (spread * sqrt(2 * PI));
+
+    x = at;
+    line = true_line;
+    y = true_line + noise * e;
+    density = p;
+    bell = p + 0.01 * e;
+}

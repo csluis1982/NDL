@@ -20,6 +20,7 @@ New to NDL? Start with [MANUAL.md](MANUAL.md), a step-by-step guide for beginner
 | Ctrl+L | The lambdac terminal: definitions and expressions, compiled and run by lambdac |
 | F5 | Load the program into the simulator |
 | F6 | Run or pause |
+| Ctrl+P | Scatter plot: one output against another, with a regression curve through the points |
 | F8 | Run one step |
 | F11 | Show the graph in the whole window, or go back |
 | Ctrl+F | Find and replace |

@@ -18,6 +18,9 @@ final class SimulatorPanel extends JPanel {
 
     final GraphPanel graph = new GraphPanel();
     final PlotPanel plot = new PlotPanel();
+    final ScatterPanel scatter = new ScatterPanel();
+    private JFrame scatterWindow;
+    final JButton points = new JButton("Scatter plot");
     final JButton play = new JButton("Run"), step = new JButton("Step"), reset = new JButton("Reset");
     final JToggleButton big = new JToggleButton("Full graph");
     private final JTextField dt = new JTextField("0.001", 6);
@@ -47,6 +50,8 @@ final class SimulatorPanel extends JPanel {
         JButton in1 = new JButton("Zoom +"), out1 = new JButton("Zoom -"), fit = new JButton("Fit");
         for (JButton b : List.of(in1, out1, fit)) bar.add(b);
         bar.add(big);
+        bar.add(points);
+        points.addActionListener(e -> showScatter());
         in1.addActionListener(e -> graph.zoomBy(1.25));
         out1.addActionListener(e -> graph.zoomBy(0.8));
         fit.addActionListener(e -> graph.fit());
@@ -80,6 +85,19 @@ final class SimulatorPanel extends JPanel {
             if (e.getType() == javax.swing.event.TableModelEvent.UPDATE && e.getFirstRow() >= 0 && sim != null) applyInput(e.getFirstRow());
         });
         enableButtons();
+    }
+
+    /** Opens the scatter plot in a window of its own, or brings it to the front. */
+    void showScatter() {
+        if (scatterWindow == null) {
+            scatterWindow = new JFrame("Scatter plot - NDL");
+            scatterWindow.add(scatter);
+            scatterWindow.pack();
+            scatterWindow.setLocationRelativeTo(this);
+        }
+        scatter.refresh();
+        scatterWindow.setVisible(true);
+        scatterWindow.toFront();
     }
 
     /** Loads a network. Input values the user typed are kept when the names still match. */
@@ -125,6 +143,9 @@ final class SimulatorPanel extends JPanel {
                 status.setText(e.getMessage());
             }
             plot.reset(net.terminals.stream().map(Network.Terminal::label).toList());
+            List<String> columns = new ArrayList<>(List.of("t"));
+            for (Network.Terminal o : net.terminals) columns.add(o.type() == Network.Type.STR ? null : o.label());
+            scatter.reset(columns, plot.rows());
             graph.setValues(null);
             signals.setRowCount(0);
             for (Network.Terminal o : net.terminals) signals.addRow(new Object[]{"OUT " + o.label(), ""});
@@ -217,6 +238,7 @@ final class SimulatorPanel extends JPanel {
         Network.Type[] types = net.types();
         graph.setValues(f.values, k -> text(f.sim, types[k], f.values[k]));
         plot.add(f.rows);
+        if (scatterWindow != null && scatterWindow.isVisible()) scatter.more();
         int r = 0;
         for (Network.Terminal o : net.terminals) signals.setValueAt(text(f.sim, o.type(), f.values[o.slot()]), r++, 1);
         for (Network.Node n : net.nodes) for (Network.Out o : n.outputs) signals.setValueAt(text(f.sim, o.type, f.values[o.slot]), r++, 1);
