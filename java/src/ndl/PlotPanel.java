@@ -16,6 +16,9 @@ final class PlotPanel extends JPanel {
 
     PlotPanel() { setBackground(Color.WHITE); setPreferredSize(new Dimension(520, 190)); }
 
+    /** The rows drawn now; the scatter plot shows the same ones. */
+    List<double[]> rows() { return rows; }
+
     void reset(List<String> names) { this.names = names; rows.clear(); repaint(); }
 
     void add(List<double[]> more) {

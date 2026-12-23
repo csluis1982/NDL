@@ -25,7 +25,7 @@ abstract class PrepareEngine : DefaultTask() {
     @get:OutputFile
     abstract val jar: RegularFileProperty
 
-    private val windows = setOf("Editor", "SimulatorPanel", "GraphPanel", "PlotPanel", "Main")
+    private val windows = setOf("Editor", "SimulatorPanel", "GraphPanel", "PlotPanel", "ScatterPanel", "Main")
     private val dropped = HashSet<String>()
 
     private fun desktop(name: String): Boolean = name.startsWith("java/awt/") || name.startsWith("javax/swing/")

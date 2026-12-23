@@ -164,6 +164,7 @@ public final class Editor extends JFrame {
         item(s, "One Step", "F8", () -> simulator.step.doClick());
         item(s, "Reset", "shift F5", () -> simulator.reset.doClick());
         s.addSeparator();
+        item(s, "Scatter Plot", "ctrl P", simulator::showScatter);
         item(s, "SKI Terminal", "ctrl T", () -> right.setSelectedIndex(right.getSelectedIndex() == 2 ? 0 : 2));
         item(s, "lambdac Terminal", "ctrl L", () -> right.setSelectedIndex(right.getSelectedIndex() == 3 ? 0 : 3));
         setJMenuBar(bar);

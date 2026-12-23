@@ -822,6 +822,25 @@ After **F5** the right side shows:
 
 The status line shows the step number and the time.
 
+### The scatter plot
+
+**Scatter plot** in the toolbar (or Ctrl+P) opens a window that draws one output against another,
+with **one point for each step**. Use it to see how points lie around a curve. Try it with
+`examples/modules/scatter.ndl`: load it with F5, open the scatter plot and press F6.
+
+- **Across (x)** and **Up (y)** choose what to draw: the time `t` or any output that is not text.
+- **Curve** draws a line through the points:
+  - A **fit** is worked out from the points by least squares: Line, Quadratic, Cubic, Exponential,
+    Power, Logarithm or Bell curve (the shape of a normal distribution).
+  - **Output ...** uses another output of your net as the curve, to compare points with a theory.
+- **The line at the bottom** gives the formula, which you can copy, and how good it is. **R²** is 1 when the
+  curve explains the points completely and 0 when it is no better than their mean. The
+  **typical error** is how far a point usually is from the curve, in the units of y.
+- **Point at a dot** to read its numbers.
+
+It shows the newest 5000 steps, the same ones as the plot. The bell curve is fitted to the heights of
+the points, so y must be a density or a count; it does not count values of x into a histogram for you.
+
 ## 11. The command line, runnable jars and C
 
 You don't need the window to run a program:
@@ -906,6 +925,7 @@ All of these are in the `examples` folder.
   two dice and to find pi (section 3).
 - **`bst.ndl`**: a binary search tree kept in arrays; draw it with `bst.awk`.
 - **`bst_objects.ndl`**: the same tree, written with objects and references (section 9).
+- **`modules/scatter.ndl`**: random points around a line and around a normal distribution, for the scatter plot (section 10).
 - **`traffic.ndl`**: a traffic light with `Bool` and `String` values: lamps, a walk sign and a history (section 3).
 - **`lambdas.ndl`**: lambdas: `map`, `fold`, `compose`, functions that make functions, and Church numerals (section 7).
 
