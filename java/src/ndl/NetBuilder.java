@@ -120,7 +120,7 @@ final class NetBuilder {
         Map<String, List<Network.Node>> arrays = new LinkedHashMap<>();
         for (Network.Node n : net.nodes) {
             if (!where.containsKey(n)) continue;
-            String name = where.get(n).text(), base = name.contains("[") ? name.substring(0, name.indexOf('[')) : name;
+            String name = where.get(n).text(), base = name.split("[\\[.]", 2)[0];
             arrays.computeIfAbsent(where.get(n).start() + " " + base, k -> new ArrayList<>()).add(n);
         }
         arrays.forEach((key, ns) -> {
@@ -351,6 +351,7 @@ final class NetBuilder {
         for (Ast.Alias a : ast.aliases) uses.add(a.target());
         for (Token t : uses) {
             String s = t.text();
+            if (Types.object(ast, s) != null) continue;      // ArrayExpander has checked those
             for (int i = 0; i <= alias.size() && s != null && !Types.isBasic(s); i++) s = alias.get(s);
             if (s == null) error(t, "unknown type '" + t.text() + "'" + (ast.nets.stream().anyMatch(d -> d.name.text().equals(t.text()) || d.label != null && d.label.text().equals(t.text())) ? "; write net " + t.text() : "; the basic types are Float, Bool, String and UInt"));
             else if (!Types.isBasic(s)) error(t, "type '" + t.text() + "' is defined by itself");

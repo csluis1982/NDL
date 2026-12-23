@@ -1,0 +1,61 @@
+// The binary search tree of bst.ndl again, written with objects and references.
+//
+// In bst.ndl a tree is three arrays, and a child is a plain number, -1 for none. Here a node
+// is an object, and a child is a reference to another node, or none:
+//
+//   type Tree = { key: Num, left: Ref Tree, right: Ref Tree, level: Num };
+//
+// A reference is a position in an array of nodes, so nodes[r] reads the node r points to.
+// There is no "new": the array has room for N nodes, and size says how many are in use.
+//
+// Run it:  java -jar build/ndl.jar run examples/bst_objects.ndl --steps 30 find=7
+type Num = Float;
+
+const N = 16;       // room for 16 nodes
+
+type Tree = { key: Num, left: Ref Tree, right: Ref Tree, level: Num };
+
+net BST(t: Num, dt: Num, find: Num = 7)
+    -> (tree: Tree[N], size: Num, at: Ref Tree, inserting: Bool, found: Bool, done: Bool) {
+    let keys = [8, 3, 10, 1, 6, 14, 4, 7, 13];
+    let empty = Tree { key: 0, left: none, right: none, level: 0 };
+
+    // ---- The tree now: empty at the start, then what the last step made ----
+    let start = t < dt / 2;
+    let nodes  = start ? [empty for j in 0..N] : grown;     // grown, ni, ... are defined below,
+    let n      = start ? 0 : nn;                            // so these read the step before
+    let i      = start ? 0 : ni;                            // which key is next
+    let cur    = start ? 0 : ncur;                          // the node we are standing on
+    let target = start ? find : ntarget;                    // the key the search looks for
+
+    // ---- Look at where we stand ----
+    let adding = i < len(keys);
+    let x = adding ? keys[min(i, len(keys) - 1)] : find;    // the key we are walking towards
+    let here = nodes[cur];
+    let goLeft = x < here.key;
+    let child = goLeft ? here.left : here.right;
+    let hit = n > 0 && x == here.key;
+    let bottom = n == 0 || !hit && child == none;           // nowhere further to go
+    let restart = !adding && find != target;                // find has changed: back to the root
+
+    // ---- Inserting: a new node at position n, and a reference to it from where we stand ----
+    let add = adding && bottom && n < N;
+    let new = ref(n);
+    let fresh = Tree { key: x, left: none, right: none, level: n == 0 ? 0 : here.level + 1 };
+    let linked = goLeft ? here with { left: new } : here with { right: new };
+    let grown = [add && new == j ? fresh : add && n > 0 && cur == j ? linked : nodes[j] for j in 0..N];
+    let nn = n + add;
+
+    // ---- Move: one level down, or back to the root for the next key ----
+    let next = adding && (bottom || hit);
+    let ni = i + next;
+    let ncur = next || restart ? 0 : bottom || hit ? cur : child;
+    let ntarget = restart ? find : target;
+
+    tree = nodes;
+    size = n;
+    at = cur;
+    inserting = adding;
+    found = !adding && !restart && hit;
+    done = !adding && !restart && (hit || bottom);
+}

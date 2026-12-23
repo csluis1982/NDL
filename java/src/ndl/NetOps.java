@@ -110,6 +110,12 @@ final class NetOps {
             Network.Type ta = kind(a, o), tb = kind(b, o);
             if (ta != tb && !(ta.mixes() && tb.mixes()))
                 throw new Mistake(at, "output '" + o + "' is " + ta.said + " in '" + a.name.text() + "' but " + tb.said + " in '" + b.name.text() + "'");
+            String oa = object(a.outputTypes.get(o)), ob = object(b.outputTypes.get(o));
+            if (!java.util.Objects.equals(oa, ob))
+                throw new Mistake(at, "output '" + o + "' is " + (oa == null ? ta.said : "a " + oa) + " in '" + a.name.text() + "' but "
+                        + (ob == null ? tb.said : "a " + ob) + " in '" + b.name.text() + "'");
+            if (oa != null && !oa.startsWith(Types.REF))
+                throw new Mistake(at, "compare cannot yet compare objects ('" + o + "' is a " + oa + "); give the nets outputs for its fields");
             Ast.Expr eq = new Ast.Binary(at, "==", member(x, o, at), member(y, o, at));
             if (!da.isEmpty()) eq = new Ast.Call(at, "min", List.of(eq));      // every element equal
             same = same == null ? eq : new Ast.Binary(at, "&&", same, eq);
@@ -117,7 +123,7 @@ final class NetOps {
             d.outputs.add(tok(at, name));
             if (!da.isEmpty()) d.outputDims.put(name, da);
             Ast.Expr diff = new Ast.Binary(at, "-", member(x, o, at), member(y, o, at));
-            if (ta == Network.Type.UINT)       // as Floats, so that it can be below 0
+            if (ta == Network.Type.UINT || oa != null)       // as Floats, so that it can be below 0
                 diff = new Ast.Binary(at, "-", new Ast.Call(at, "num", List.of(member(x, o, at))), new Ast.Call(at, "num", List.of(member(y, o, at))));
             if (ta == Network.Type.STR) {      // two texts: nothing when equal, otherwise both
                 if (!da.isEmpty()) throw new Mistake(at, "compare cannot yet compare arrays of Strings ('" + o + "')");
@@ -166,6 +172,10 @@ final class NetOps {
                 if (!text(first.dims()).equals(text(i.dims())))
                     throw new Mistake(op.op(), "input '" + i.name().text() + "' is " + shape(first.dims()) + " in '" + a.name.text()
                             + "' but " + shape(i.dims()) + " in '" + b.name.text() + "', so they cannot share it");
+                String of = object(first.type()), oi = object(i.type());
+                if (!java.util.Objects.equals(of, oi))
+                    throw new Mistake(op.op(), "input '" + i.name().text() + "' is " + (of == null ? kind(first).said : "a " + of) + " in '" + a.name.text()
+                            + "' but " + (oi == null ? kind(i).said : "a " + oi) + " in '" + b.name.text() + "', so they cannot share it");
                 if (kind(first) != kind(i))
                     throw new Mistake(op.op(), "input '" + i.name().text() + "' is " + kind(first).said + " in '" + a.name.text()
                             + "' but " + kind(i).said + " in '" + b.name.text() + "', so they cannot share it");
@@ -238,6 +248,8 @@ final class NetOps {
         else if (e instanceof Ast.Binary b) { names(b.left(), out); names(b.right(), out); }
         else if (e instanceof Ast.Cond c) { names(c.test(), out); names(c.yes(), out); names(c.no(), out); }
         else if (e instanceof Ast.NodeCall c) c.args().forEach(a -> names(a, out));
+        else if (e instanceof Ast.Obj o) o.args().forEach(a -> names(a, out));
+        else if (e instanceof Ast.With w) { names(w.base(), out); w.args().forEach(a -> names(a, out)); }
         else if (e instanceof Ast.Member m) names(m.base(), out);
         else if (e instanceof Ast.ArrayLit a) a.items().forEach(i -> names(i, out));
         else if (e instanceof Ast.Comp c) { names(c.body(), out); names(c.lo(), out); names(c.hi(), out); }
@@ -251,6 +263,8 @@ final class NetOps {
         Network.Type t = Types.resolve(ast, n.outputTypes.get(output));
         return t == null ? Network.Type.NUM : t;
     }
+
+    private String object(Token type) { return type == null ? null : Types.object(ast, type.text()); }
 
     private Network.Type kind(Ast.Input i) {
         Network.Type t = Types.resolve(ast, i.type());

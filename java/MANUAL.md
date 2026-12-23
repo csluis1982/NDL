@@ -26,7 +26,7 @@ You need no programming experience. If you can write `y = 2 * x + 1`, you can wr
 6. [Time and loops](#6-time-and-loops)
 7. [Funcs: reusable formulas](#7-funcs-reusable-formulas), and lambdas: abstract functions
 8. [Nets inside nets](#8-nets-inside-nets), comparing them, and projects of several files (modules)
-9. [Arrays: many numbers at once](#9-arrays-many-numbers-at-once)
+9. [Arrays: many numbers at once](#9-arrays-many-numbers-at-once), objects and references
 10. [The simulator window](#10-the-simulator-window)
 11. [The command line, runnable jars and C](#11-the-command-line-runnable-jars-and-c)
 12. [Larger examples](#12-larger-examples)
@@ -732,6 +732,80 @@ net Layer(input: Num[2]) -> (out: Num[3]) {
 
 The graph shows three boxes, `layer[0]`, `layer[1]` and `layer[2]`.
 
+To read one box chosen while running, write `layer[k].y`.
+
+### Objects: several values under one name
+
+An **object** keeps values that belong together. Declare its type with the names and types of
+its **fields**, then make one with the type's name and a value for every field:
+
+```ndl
+type Num = Float;
+type Vec = { x: Num, y: Num };
+type Ball = { pos: Vec, vel: Vec, name: String };
+
+func add(a: Vec, b: Vec, k: Num) -> (r: Vec) { r = Vec { x: a.x + k * b.x, y: a.y + k * b.y }; }
+
+net Fly(t: Num, dt: Num, wind: Num = 1) -> (at: Vec, name: String) {
+    let start = Ball { pos: Vec { x: 0, y: 10 }, vel: Vec { x: wind, y: 0 }, name: "red" };
+    let ball = t < dt / 2 ? start : next;                 // the object of the step before
+    let vel  = add(ball.vel, Vec { x: 0, y: -9.81 }, dt);
+    let next = ball with { vel: vel, pos: add(ball.pos, vel, dt) };
+    at = ball.pos;
+    name = ball.name;
+}
+```
+
+- **Read a field** with a dot: `ball.pos.x`.
+- **`ball with { vel: v }`** is a copy of `ball` with a different `vel`. Nothing changes `ball`
+  itself: as with any let, you say what the value of the next step is.
+- Objects go in and out of nodes, nets, funcs and lambdas, and `test ? a : b` and `==` work on whole objects.
+- A field can be an array or another object, and `Ball[5]` is an array of five. `balls.name` is
+  the field `name` of every one. For maths, use the fields: there is no `v + w` for two objects.
+- From outside, every field has its own name, such as `at.x`, or `balls[0].pos.x` in an array.
+  An input that is an object cannot have a default.
+
+### References: pointing to an object
+
+A **reference** says *which* object of an array you mean. Its type is `Ref` and the type of the
+object. With references, objects can point to each other, as in this tree:
+
+```ndl
+type Num = Float;
+type Tree = { key: Num, left: Ref Tree, right: Ref Tree };
+
+net Walk(find: Num = 6) -> (key: Num, found: Bool) {
+    let nodes = [
+        Tree { key: 8,  left: 1,    right: 2 },       //        8
+        Tree { key: 3,  left: 3,    right: 4 },       //      /   \
+        Tree { key: 10, left: none, right: none },    //     3     10
+        Tree { key: 1,  left: none, right: none },    //    / \
+        Tree { key: 6,  left: none, right: none }     //   1   6
+    ];
+    let cur   = next;                                 // from the step before; starts at 0
+    let here  = nodes[cur];
+    let child = find < here.key ? here.left : here.right;
+    let next  = here.key == find || child == none ? cur : child;
+    key = here.key;
+    found = here.key == find;
+}
+```
+
+- **`none`** points to nothing. Test for it with `r == none` or `r != none`.
+- **A reference is a position**, so read the object from its array: `nodes[r].key`, not `r.key`.
+- **It never mixes with numbers**, so a mistake such as `r + 1` is found before the program runs. You can write a
+  known position, as in `left: 1`. For a number worked out while running, `ref(n)` makes a
+  reference (`none` when `n` is below 0), and `num(r)` gives the position back (-1 for `none`).
+- **Reading through `none`** gives NaN for a number, `""` for a String and `none` for a reference.
+- **A let starts at 0 in the first step**, and so does a reference: at the first object, not at `none`.
+- A reference does not remember which array it is for. With two arrays of `Tree`, take care to use the right one.
+- **There is no "new".** The array has a fixed size, so choose enough room, and count how many
+  objects are in use. `bst_objects.ndl` grows a tree that way.
+- Choosing with a reference compares it with every position, so it suits tens or hundreds of objects,
+  not many thousands.
+
+In the simulator and the output table a reference shows as its position, and `none` as -1.
+
 ## 10. The simulator window
 
 After **F5** the right side shows:
@@ -831,6 +905,7 @@ All of these are in the `examples` folder.
   Also there: **`Random.ndl`**, a random number generator, and **`dice.ndl`**, which uses it to throw
   two dice and to find pi (section 3).
 - **`bst.ndl`**: a binary search tree kept in arrays; draw it with `bst.awk`.
+- **`bst_objects.ndl`**: the same tree, written with objects and references (section 9).
 - **`traffic.ndl`**: a traffic light with `Bool` and `String` values: lamps, a walk sign and a history (section 3).
 - **`lambdas.ndl`**: lambdas: `map`, `fold`, `compose`, functions that make functions, and Church numerals (section 7).
 
@@ -1166,6 +1241,10 @@ NDL explains every mistake in a sentence and points to where it is. The most com
 | `... is an array[3] but gets an array[2]`    | the sizes don't match                            |
 | `... must be known before the program runs`  | use a number or a `const` for sizes and ranges   |
 | `cannot work out the size of 'w'`            | state it: `let w: Num[3] = ...`                  |
+| `this Tree is missing field left`             | give every field a value, `none` for a reference |
+| `'Tree' has no field 'x'; it has ...`        | a typing mistake, or the wrong object            |
+| `cannot compare a Ref Tree and one number`   | use `num(r)` or `ref(n)` to make them the same   |
+| `a Ref Tree is only a position; ...`         | read the object from its array: `nodes[r].key`   |
 | `a file cannot mix the old and new syntax`   | see below                                        |
 
 **Warnings** (underlined in amber) don't stop the program. Typical ones are
@@ -1219,5 +1298,7 @@ maths    + - * / % ^   == != < <= > >=   && || !   test ? a : b   PI
          sin cos tan asin acos atan tanh exp log sqrt abs floor ceil round sign min max pow
 arrays   [1, 2, 3]   [f(i) for i in 0..N]   a[i]   a[i][j]   Num[N]   Num[2][3]
          sum prod min max len dot   element-by-element maths   boxes.out
+objects  type P = { x: Num, next: Ref P };   P { x: 1, next: none }   p.x   p with { x: 2 }   P[N]
+refs     Ref P   none   r == none   ps[r].x   ref(n)   num(r)
 time     t (time), dt (step length)
 ```

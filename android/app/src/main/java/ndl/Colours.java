@@ -23,14 +23,15 @@ final class Colours {
                 case IDENT -> {
                     boolean colon = i + 1 < toks.size() && toks.get(i + 1).isSym(":");
                     boolean word = t.is("type") || t.is("let") || t.is("const") || t.is("for") || t.is("in") || t.is("Float") || t.is("Bool")
-                            || t.is("String") || t.is("UInt") || t.isWord("node") || t.isWord("func") || t.isWord("net") || t.isWord("def")
+                            || t.is("String") || t.is("UInt") || t.is("Ref") && toks.get(i + 1).kind() == Token.Kind.IDENT
+                            || t.is("with") && toks.get(i + 1).isSym("{") || t.isWord("node") || t.isWord("func") || t.isWord("net") || t.isWord("def")
                             || t.isTerminal() || colon && (t.isWord("in") || t.isWord("out"));
                     boolean header = (t.is("module") || t.is("import")) && (i == 0 || toks.get(i - 1).isSym(";") || toks.get(i - 1).kind() == Token.Kind.COMMENT)
                             || t.is("as") && i >= 2 && toks.get(i - 2).is("import");
                     boolean netOp = i >= 3 && toks.get(i - 1).isSym("=") && toks.get(i - 3).is("net")
                             && (t.is("compare") || t.is("merge") || t.is("split"));
                     if (word || header) { color = Ui.PURPLE; bold = true; }
-                    else if (t.is("true") || t.is("false")) color = Ui.AMBER;
+                    else if (t.is("true") || t.is("false") || t.is("none")) color = Ui.AMBER;
                     else if (netOp || Builtins.has(t.text()) || ArrayExpander.REDUCERS.contains(t.text())) color = Ui.BLUE;
                 }
                 default -> { }

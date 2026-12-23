@@ -30,6 +30,11 @@ final class Ast {
     /** base[index] */
     record Index(Token at, Expr base, Expr index) implements Expr {}
 
+    /** Tree { key: 8, left: none }, an object of a type declared with { ... } */
+    record Obj(Token at, String type, List<Token> names, List<Expr> args) implements Expr {}
+    /** base with { left: 2 }: a copy of an object in which some fields are different */
+    record With(Token at, Expr base, List<Token> names, List<Expr> args) implements Expr {}
+
     /** \x y. body, a lambda (an abstract function); Lambdas expands it away before the net is built. */
     record Fn(Token at, List<Token> params, Expr body) implements Expr {}
     /** fn(args) where fn is not a plain name, as in (\x. x + 1)(2) or twice(sq)(3) */
@@ -46,9 +51,10 @@ final class Ast {
     /**
      * dims holds the sizes of an array, as in Num[2][3]; it is empty for one number.
      * type is the type as written (null in the old syntax); text is the default of a String input,
-     * uint that of a UInt input when it was written as 17u or 0xff.
+     * uint that of a UInt input when it was written as 17u or 0xff. The default none is NONE.
      */
     record Input(Token name, double initial, boolean hasDefault, List<Expr> dims, Token type, String text, Long uint) {
+        static final double NONE = Double.NEGATIVE_INFINITY;
         Input(Token name, double initial, boolean hasDefault) { this(name, initial, hasDefault, List.of(), null, null, null); }
         Input(Token name, double initial, boolean hasDefault, List<Expr> dims) { this(name, initial, hasDefault, dims, null, null, null); }
         Input named(Token n) { return new Input(n, initial, hasDefault, List.of(), type, text, uint); }
@@ -57,7 +63,11 @@ final class Ast {
     record Let(Token name, Expr value, List<Expr> dims) {
         Let(Token name, Expr value) { this(name, value, null); }
     }
+    /** The text of target is "Ref Tree" for a reference; so it is for every type as written. */
     record Alias(Token name, Token target) {}
+    /** type Tree = { key: Num, left: Ref Tree }; */
+    record Record(Token name, List<Field> fields) {}
+    record Field(Token name, Token type, List<Expr> dims) {}
     static final class Output {
         final Token name;
         Lambda lambda;
@@ -104,6 +114,7 @@ final class Ast {
     // ---- new syntax only ----
     boolean modern, old;
     final List<Alias> aliases = new ArrayList<>();
+    final List<Record> records = new ArrayList<>();
     final List<Token> typesUsed = new ArrayList<>();
     /** const N = 3; in source order. */
     final List<Let> consts = new ArrayList<>();

@@ -60,6 +60,28 @@ final class Types {
         return null;
     }
 
+    /** How the type of a reference is written: Ref Tree. */
+    static final String REF = "Ref ";
+
+    /** Tree for an object type, Ref Tree for a reference to one, following names given with "type"; null for anything else. */
+    static String object(Ast ast, String s) {
+        boolean ref = false;
+        for (int i = 0; i <= 2 * ast.aliases.size() + 1 && s != null; i++) {
+            if (s.startsWith(REF)) {
+                if (ref) return null;       // a reference to a reference
+                ref = true;
+                s = s.substring(REF.length());
+            }
+            String name = s;
+            if (ast.records.stream().anyMatch(r -> r.name().text().equals(name))) return ref ? REF + s : s;
+            s = ast.aliases.stream().filter(a -> a.name().text().equals(name)).map(a -> a.target().text()).findFirst().orElse(null);
+        }
+        return null;
+    }
+
+    /** A func that gives an object is one func for each field, called move$$x; this is the name as written. */
+    static String written(String func) { return func.contains("$$") ? func.substring(0, func.indexOf("$$")) : func; }
+
     static Type basic(String s) {
         return switch (s) {
             case "Float" -> Type.NUM;
@@ -141,7 +163,7 @@ final class Types {
         for (int i = 0; i < f.params().size(); i++) types.put(f.params().get(i), i < ps.size() ? ps.get(i) : Type.NUM);
         Typed b = typed(f.body(), types::get);
         Type want = results.getOrDefault(f.name(), Type.NUM);
-        net.funcs.put(f.name(), new Network.Func(f.name(), f.params(), fit(b, want, "the result of func '" + f.name() + "'", f.body().at())));
+        net.funcs.put(f.name(), new Network.Func(f.name(), f.params(), fit(b, want, "the result of func '" + written(f.name()) + "'", f.body().at())));
     }
 
     /** A declared input gets the right kind of value; a String default becomes its number, a UInt its bits. */
@@ -378,7 +400,7 @@ final class Types {
             List<Ast.Expr> fixed = new ArrayList<>();
             for (int k = 0; k < args.size(); k++) {
                 Type want = k < ps.size() ? ps.get(k) : Type.NUM;
-                fixed.add(fit(args.get(k), want, "value " + (k + 1) + " of '" + f + "'", c.args().get(k).at()));
+                fixed.add(fit(args.get(k), want, "value " + (k + 1) + " of '" + written(f) + "'", c.args().get(k).at()));
             }
             return new Typed(new Ast.Call(at, f, fixed), results.get(f));
         }

@@ -75,6 +75,13 @@ final class Parser {
         return new Token(Token.Kind.IDENT, m + "." + n.text(), t.line(), t.col(), t.start(), n.end());
     }
 
+    /** Num, Tree or Ref Tree. A reference is one token, "Ref Tree", that covers both words. */
+    private Token typeName() {
+        if (!cur().is("Ref") || peek(1).kind() != Token.Kind.IDENT) return qualified("a type");
+        Token kw = next(), t = qualified("a type");
+        return new Token(Token.Kind.IDENT, "Ref " + t.text(), kw.line(), kw.col(), kw.start(), t.end());
+    }
+
     private boolean moduleLine() { return cur().is("module") && peek(1).kind() == Token.Kind.IDENT && peek(2).isSym(";"); }
     private boolean importLine() { return cur().is("import") && peek(1).kind() == Token.Kind.IDENT && (peek(2).isSym(";") || peek(2).is("as")); }
 
@@ -175,8 +182,39 @@ final class Parser {
         next();
         Token name = ident("a type name");
         expect("=");
-        ast.aliases.add(new Ast.Alias(name, qualified("a type")));
+        if (cur().isSym("{")) ast.records.add(new Ast.Record(name, recordFields()));
+        else ast.aliases.add(new Ast.Alias(name, typeName()));
         expect(";");
+    }
+
+    /** { key: Num, left: Ref Tree } */
+    private List<Ast.Field> recordFields() {
+        expect("{");
+        List<Ast.Field> fs = new ArrayList<>();
+        while (!cur().isSym("}")) {
+            Token name = ident("a field name");
+            expect(":");
+            Token type = typeName();
+            ast.typesUsed.add(type);
+            fs.add(new Ast.Field(name, type, dims()));
+            if (!accept(",")) break;
+        }
+        expect("}");
+        return fs;
+    }
+
+    /** { key: 8, left: none } after the name of a type or after "with"; the values go to args. */
+    private List<Token> values(List<Ast.Expr> args) {
+        expect("{");
+        List<Token> names = new ArrayList<>();
+        while (!cur().isSym("}")) {
+            names.add(ident("a field name"));
+            expect(":");
+            args.add(expr());
+            if (!accept(",")) break;
+        }
+        expect("}");
+        return names;
     }
 
     /** square = \x. x * x; */
@@ -221,7 +259,7 @@ final class Parser {
                 xs.add(new Ast.Input(name, 1.0, false));
                 continue;
             }
-            Token type = qualified("a type");
+            Token type = typeName();
             ast.typesUsed.add(type);
             List<Ast.Expr> ds = dims();
             boolean has = defaults && accept("=");
@@ -231,6 +269,7 @@ final class Parser {
             if (has && cur().kind() == Token.Kind.UINT) { uint = UInts.parse(next().text()); v = UInts.toFloat(UInts.box(uint)); }
             else if (has && cur().kind() == Token.Kind.STRING) { text = unquote(next()); v = 0; }
             else if (has && (cur().is("true") || cur().is("false"))) v = next().is("true") ? 1 : 0;
+            else if (has && cur().is("none")) { next(); v = Ast.Input.NONE; }
             else if (has) v = number();
             xs.add(new Ast.Input(name, v, has, ds, type, text, uint));
         } while (accept(","));
@@ -314,7 +353,7 @@ final class Parser {
             Token name = ident("let or an output name");
             List<Ast.Expr> ds = null;
             if (let && accept(":")) {
-                Token type = qualified("a type");
+                Token type = typeName();
                 ast.typesUsed.add(type);
                 d.letTypes.put(name.text(), type);
                 ds = dims();
@@ -493,7 +532,15 @@ final class Parser {
             return new Ast.Unary(at, at.text(), unary());
         }
         Ast.Expr base = primary();
-        while (cur().isSym(".") || cur().isSym("[") || cur().isSym("(")) {
+        while (cur().isSym(".") || cur().isSym("[") || cur().isSym("(") || cur().is("with") && peek(1).isSym("{")) {
+            if (cur().is("with")) {
+                if (!ast.modern) throw fail(expressionOnly ? "objects cannot be used here" : "objects need the new syntax");
+                Token at = next();
+                List<Ast.Expr> args = new ArrayList<>();
+                List<Token> names = values(args);
+                base = new Ast.With(at, base, names, args);
+                continue;
+            }
             if (accept(".")) { Token port = ident("an output name"); base = new Ast.Member(port, base, port); continue; }
             if (cur().isSym("(")) {
                 Token at = next();
@@ -532,6 +579,11 @@ final class Parser {
         if (isLambda(t)) return fn();
         if (t.kind() != Token.Kind.IDENT) throw fail("expected a value but found " + shown());
         t = qualified("a value");
+        if (cur().isSym("{") && ast.modern && !expressionOnly) {
+            List<Ast.Expr> args = new ArrayList<>();
+            List<Token> names = values(args);
+            return new Ast.Obj(t, t.text(), names, args);
+        }
         if (!accept("(")) return new Ast.Var(t, t.text());
         List<Ast.Expr> args = new ArrayList<>();
         if (cur().kind() == Token.Kind.IDENT && peek(1).isSym(":")) {

@@ -323,14 +323,14 @@ public final class Editor extends JFrame {
                 case STRING -> style(new Color(0x15803d), false);
                 case IDENT -> {
                     boolean colon = i + 1 < toks.size() && toks.get(i + 1).isSym(":");
-                    if (t.is("type") || t.is("let") || t.is("const") || t.is("for") || t.is("in") || t.is("Float") || t.is("Bool") || t.is("String") || t.is("UInt") || t.isWord("node") || t.isWord("func") || t.isWord("net") || t.isWord("def") || t.isTerminal()
+                    if (t.is("type") || t.is("let") || t.is("const") || t.is("for") || t.is("in") || t.is("Float") || t.is("Bool") || t.is("String") || t.is("UInt") || t.is("Ref") && toks.get(i + 1).kind() == Token.Kind.IDENT || t.is("with") && toks.get(i + 1).isSym("{") || t.isWord("node") || t.isWord("func") || t.isWord("net") || t.isWord("def") || t.isTerminal()
                             || colon && (t.isWord("in") || t.isWord("out"))) yield style(new Color(0x7e22ce), true);
                     boolean header = (t.is("module") || t.is("import")) && (i == 0 || toks.get(i - 1).isSym(";") || toks.get(i - 1).kind() == Token.Kind.COMMENT)
                             || t.is("as") && i >= 2 && toks.get(i - 2).is("import");
                     if (header) yield style(new Color(0x7e22ce), true);
                     boolean netOp = i >= 3 && toks.get(i - 1).isSym("=") && toks.get(i - 3).is("net")
                             && (t.is("compare") || t.is("merge") || t.is("split"));
-                    if (t.is("true") || t.is("false")) yield style(new Color(0xb45309), false);
+                    if (t.is("true") || t.is("false") || t.is("none")) yield style(new Color(0xb45309), false);
                     yield netOp || Builtins.has(t.text()) || ArrayExpander.REDUCERS.contains(t.text()) ? style(new Color(0x0284c7), false) : null;
                 }
                 case SYMBOL -> t.isSym("=>") || t.isSym("->") || t.isSym("\\") || t.isSym("λ") ? style(new Color(0x15803d), true) : null;
