@@ -337,6 +337,8 @@ So far each step forgot the one before. The interesting part of NDL is **memory*
 > **A line that uses its own name, or a name defined further down, reads the value from
 > the step before.** In the very first step that value is `0`.
 
+(An array of boxes is a little different: see "Arrays of boxes" in section 9.)
+
 That is all you need for counters, sums, and anything that grows or decays:
 
 ```ndl
@@ -735,6 +737,30 @@ net Layer(input: Num[2]) -> (out: Num[3]) {
 The graph shows three boxes, `layer[0]`, `layer[1]` and `layer[2]`.
 
 To read one box chosen while running, write `layer[k].y`.
+
+**Boxes that read each other.** The boxes of an array run in order, from the first to the last. A box
+that reads an *earlier* box of its own array gets that box's value from **this** step. Only itself
+and later boxes are read from the step before. (In an array of plain numbers, every
+element is read from the step before.) To read all the boxes from the step before, copy their
+outputs in a line above:
+
+```ndl
+type Num = Float;
+
+node Next(x: Num) -> (y: Num) { y = x + 1; }
+
+net Chain() -> (now: Num[3], late: Num[3]) {
+    let a = [Next(x: i == 0 ? 0 : a[i - 1].y) for i in 0..3];
+    now = a.y;                      // 1, 2, 3 in the first step
+
+    let before = b.y;               // b is made below, so this is the step before
+    let b = [Next(x: i == 0 ? 0 : before[i - 1]) for i in 0..3];
+    late = b.y;                     // 1, 1, 1, then 1, 2, 2, then 1, 2, 3
+}
+```
+
+NDL warns that `b` is used before its line, because there is no real loop here. That is what we want
+this time, so you can leave it.
 
 ### Objects: several values under one name
 
