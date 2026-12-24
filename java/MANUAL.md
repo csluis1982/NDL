@@ -810,8 +810,11 @@ In the simulator and the output table a reference shows as its position, and `no
 
 After **F5** the right side shows:
 
-- **The graph** at the top: the boxes and wires. Use the mouse wheel to zoom, drag to
-  move, and double-click to fit. Dashed wires carry values from the step before. F11 or
+- **The graph** at the top: the boxes and wires. Boxes that are connected sit close together,
+  with the busiest ones near the middle, and the picture fills the panel. A value is written
+  in the box it comes from; a box with several values has a small label for each. Dashed
+  wires carry values from the step before, and blue labels with **OUT** are the net's
+  outputs. Use the mouse wheel to zoom, drag to move, and double-click to fit. F11 or
   **Full graph** gives it the whole window.
 - **The plot**: the net's outputs over time.
 - **The input table** (bottom left). Type a number, or a **formula of `t`**, such as `sin(t)`

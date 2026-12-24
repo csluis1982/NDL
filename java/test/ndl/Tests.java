@@ -951,7 +951,32 @@ public final class Tests {
         for (java.awt.Component x : c.getComponents()) if (x instanceof java.awt.Container y) lay(y);
     }
 
+    /** The picture of the network: no boxes touch, all are in the panel, and it is the same every time. */
+    private static void graph() throws Exception {
+        for (String f : new String[]{"LCR", "ex", "traffic", "sort8", "xor", "bst", "lambda"}) {
+            Network n = fresh(f + ".ndl");
+            for (int[] size : new int[][]{{1200, 700}, {520, 200}}) {
+                GraphPanel p = new GraphPanel(), q = new GraphPanel();
+                p.setSize(size[0], size[1]);
+                q.setSize(size[0], size[1]);
+                p.setNetwork(n);
+                q.setNetwork(n);
+                List<java.awt.geom.Rectangle2D> boxes = p.boxes();
+                int touch = 0, outside = 0;
+                var panel = new java.awt.Rectangle(-1, -1, size[0] + 2, size[1] + 2);
+                for (int i = 0; i < boxes.size(); i++) {
+                    if (!panel.contains(boxes.get(i))) outside++;
+                    for (int j = 0; j < i; j++) if (boxes.get(i).intersects(boxes.get(j))) touch++;
+                }
+                is(f + " boxes that touch", touch, 0);
+                is(f + " boxes outside the panel", outside, 0);
+                is(f + " is drawn the same again", q.boxes().equals(boxes), true);
+            }
+        }
+    }
+
     public static void main(String[] a) throws Exception {
+        graph();
         decimalPoint();
         is("netexamp c + a*b", out(file("netexamp.ndl"), Map.of("c", "5", "a", "3", "b", "4"), 1, 1), 17.0);
         is("call form", out(file("ex.ndl"), Map.of(), 1, 1), 33.0);
