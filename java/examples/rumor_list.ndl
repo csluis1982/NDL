@@ -1,0 +1,28 @@
+// The rumor of rumor.ndl, for a village of any size: who talks to whom is a list.
+// To try another village, change PEOPLE, LINKS and talks.
+type Num = Float;
+
+const PEOPLE = 3;
+const LINKS  = 3;
+
+// A villager knows the rumor if they started it, knew it already, or hear it now.
+node Villager(starts: Bool, knew: Bool, hears: Bool) -> (knows: Bool) {
+    knows = starts || knew || hears;
+}
+
+// first is the villager who starts the rumor.
+net Rumor(first: Num = 0) -> (knows: Bool[PEOPLE], spread: Num, everyone: Bool) {
+    // Who talks to whom: [0, 1] means that villager 0 tells villager 1.
+    let talks = [[0, 1], [1, 2], [2, 0]];
+
+    // village is used before it is made, so it is the village of the step before.
+    // Villager i hears the rumor if someone who talks to i knew it then.
+    let hears = [sum(talks[k][1] == i && village[talks[k][0]].knows for k in 0..LINKS) > 0
+                 for i in 0..PEOPLE];
+    let village = [Villager(starts: i == first, knew: village[i].knows, hears: hears[i])
+                   for i in 0..PEOPLE];
+
+    knows = village.knows;
+    spread = sum(village.knows) / PEOPLE;      // 0 is nobody, 1 is the whole village
+    everyone = sum(village.knows) == PEOPLE;
+}

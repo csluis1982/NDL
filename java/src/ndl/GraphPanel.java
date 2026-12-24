@@ -9,16 +9,31 @@ import java.util.List;
 import java.util.Map;
 import javax.swing.JPanel;
 
-/** Draws the network. Dashed wires carry the value from the step before. */
+/**
+ * Draws the network. A value is written once, in the box it comes from, and its wires fan out from there.
+ * A box with several values has a small label for each. Dashed wires carry the value from the step before.
+ */
 final class GraphPanel extends JPanel {
     private static final Color INK = new Color(0x1e293b), BLUE = new Color(0x0284c7), LOOP = new Color(0xc2410c);
-    private static final int W = 130, H = 42, GAP_X = 80, GAP_Y = 75;
+    private static final int W = 130, H = 44, EDGE = 24;
 
     private Network net;
     private double[] values;
-    private final Map<Network.Node, Point> at = new HashMap<>();
-    private int margin;
-    private Dimension size = new Dimension(1, 1);
+    /** A box, or the label of a value, or of an output of the network. */
+    private static final class Item {
+        Network.Node node;
+        /** The values written on it. */
+        final List<Network.Wire> values = new ArrayList<>();
+        boolean out;
+        double w, h, x, y;
+    }
+    private record Link(Item from, Item to, boolean delayed, boolean arrow) {}
+
+    private final List<Item> items = new ArrayList<>();
+    private final java.util.Set<Link> links = new java.util.LinkedHashSet<>();
+    /** Where the layout put each item, before it is stretched over the panel. */
+    private double[][] places = {};
+    private double[] bounds = {0, 0, 1, 1};
 
     /** Zoom on top of the size that fits, and how far the picture was dragged. */
     private double zoom = 1, panX, panY;
@@ -99,41 +114,98 @@ final class GraphPanel extends JPanel {
 
     private java.util.function.IntFunction<String> shown;
 
-    /** Each node sits one row below the lowest node that feeds it. */
+    /** Turns the network into boxes, labels and the links between them, and finds a place for each. */
     private void layoutNodes() {
-        at.clear();
-        Map<Network.Node, Integer> row = new HashMap<>();
-        for (Network.Node n : net.order) {
-            int r = row.getOrDefault(n, 0);
-            row.put(n, r);
-            for (Network.Wire w : net.wires)
-                if (w.from() == n && w.to() != null && !w.delayed()) row.merge(w.to(), r + 1, Math::max);
-        }
-        // An input sits just above the first node that uses it.
+        items.clear();
+        links.clear();
+        Map<Network.Node, Item> box = new HashMap<>();
         for (Network.Node n : net.nodes) {
-            if (!n.entry) continue;
-            net.wires.stream().filter(w -> w.from() == n && w.to() != null).mapToInt(w -> row.get(w.to())).min()
-               .ifPresent(r -> row.put(n, Math.max(0, r - 1)));
+            Item i = new Item();
+            i.node = n;
+            i.w = n.entry ? 84 : W;
+            i.h = H;
+            box.put(n, i);
+            items.add(i);
         }
-        List<List<Network.Node>> rows = new ArrayList<>();
-        for (Network.Node n : net.nodes) {
-            while (rows.size() <= row.get(n)) rows.add(new ArrayList<>());
-            rows.get(row.get(n)).add(n);
-        }
-        int total = 1;
-        for (List<Network.Node> r : rows) total = Math.max(total, r.stream().mapToInt(n -> width(n) + GAP_X).sum());
-        for (int r = 0; r < rows.size(); r++) {
-            int x = (total - rows.get(r).stream().mapToInt(n -> width(n) + GAP_X).sum()) / 2 + GAP_X / 2;
-            for (Network.Node n : rows.get(r)) {
-                at.put(n, new Point(x + width(n) / 2, 30 + r * (H + GAP_Y) + H / 2));
-                x += width(n) + GAP_X;
+        Map<Network.Node, Map<Integer, List<Network.Wire>>> leaving = new java.util.LinkedHashMap<>();
+        for (Network.Wire w : net.wires)
+            leaving.computeIfAbsent(w.from(), k -> new java.util.LinkedHashMap<>()).computeIfAbsent(w.slot(), k -> new ArrayList<>()).add(w);
+        leaving.forEach((n, slots) -> {
+            Item from = box.get(n);
+            // Values that go to the same places share a label.
+            Map<Object, Item> labels = new HashMap<>();
+            for (List<Network.Wire> wires : slots.values()) {
+                List<Network.Wire> inside = wires.stream().filter(w -> w.to() != null).toList();
+                Item source = from;
+                if (slots.size() == 1) from.values.add(inside.isEmpty() ? wires.get(0) : inside.get(0));
+                else if (!inside.isEmpty()) {
+                    Object places = inside.stream().map(w -> List.of(w.to(), w.delayed())).collect(java.util.stream.Collectors.toSet());
+                    source = labels.computeIfAbsent(places, k -> label(from, false));
+                    source.values.add(inside.get(0));
+                }
+                for (Network.Wire w : inside) links.add(new Link(source, box.get(w.to()), w.delayed(), true));
+                for (Network.Wire w : wires) if (w.to() == null) label(from, true).values.add(w);
             }
+        });
+        for (Item i : items) if (i.node == null) {
+            // Room for the names, and for a number after each.
+            int letters = i.values.size() > 2 ? 10 : i.values.stream().mapToInt(w -> w.label().length() + 11).sum();
+            i.w = Math.min(260, 14 + 7 * (letters + (i.out ? 5 : 0)));
         }
-        margin = net.wires.stream().anyMatch(Network.Wire::delayed) ? 140 : 10;
-        size = new Dimension(total + 2 * margin, rows.size() * (H + GAP_Y) + 75);
+        double[] w = items.stream().mapToDouble(i -> i.w).toArray(), h = items.stream().mapToDouble(i -> i.h).toArray();
+        List<int[]> ends = new ArrayList<>();
+        Map<Item, Integer> number = new HashMap<>();
+        for (Item i : items) number.put(i, number.size());
+        for (Link l : links) ends.add(new int[]{number.get(l.from), number.get(l.to)});
+        Dimension d = getWidth() > 0 && getHeight() > 0 ? getSize() : getPreferredSize();
+        places = GraphLayout.place(w, h, ends, Math.max(0.5, Math.min(3, d.width / (double) d.height)));
+        bounds = items.isEmpty() ? new double[]{0, 0, 1, 1} : GraphLayout.bounds(places, w, h);
     }
 
-    private static int width(Network.Node n) { return n.entry ? 64 : W; }
+    /** A new label, joined to the box its value comes from. */
+    private Item label(Item from, boolean out) {
+        Item i = new Item();
+        i.out = out;
+        i.h = 22;
+        items.add(i);
+        links.add(new Link(from, i, false, out));
+        return i;
+    }
+
+    /** The scale at which the whole picture fits in the panel. */
+    private double scale() {
+        return Math.min(1.4, Math.min(getWidth() / (bounds[2] - bounds[0] + 2 * EDGE), getHeight() / (bounds[3] - bounds[1] + 2 * EDGE)));
+    }
+
+    /** Where each box and label is drawn before any zoom, in pixels; for the tests. */
+    List<java.awt.geom.Rectangle2D> boxes() {
+        double k = scale();
+        spread(k);
+        List<java.awt.geom.Rectangle2D> r = new ArrayList<>();
+        for (Item i : items)
+            r.add(new java.awt.geom.Rectangle2D.Double(getWidth() / 2.0 + (i.x - i.w / 2) * k, getHeight() / 2.0 + (i.y - i.h / 2) * k, i.w * k, i.h * k));
+        return r;
+    }
+
+    /** Spreads the items over the whole panel, at scale k. */
+    private void spread(double k) {
+        for (int axis = 0; axis < 2; axis++) {
+            double lo = Double.POSITIVE_INFINITY, hi = Double.NEGATIVE_INFINITY;
+            for (double[] p : places) { lo = Math.min(lo, p[axis]); hi = Math.max(hi, p[axis]); }
+            double free = (axis == 0 ? getWidth() : getHeight()) / k - 2 * EDGE - (bounds[axis + 2] - bounds[axis]);
+            double f = hi - lo < 1 ? 1 : Math.min(2.5, 1 + Math.max(0, free) / (hi - lo));
+            double mid = (lo + hi) / 2, min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < places.length; i++) {
+                Item t = items.get(i);
+                double c = mid + (places[i][axis] - mid) * f, half = (axis == 0 ? t.w : t.h) / 2;
+                if (axis == 0) t.x = c; else t.y = c;
+                min = Math.min(min, c - half);
+                max = Math.max(max, c + half);
+            }
+            // The middle of the picture is (0, 0).
+            for (Item t : items) if (axis == 0) t.x -= (min + max) / 2; else t.y -= (min + max) / 2;
+        }
+    }
 
     static String fmt(double d) {
         if (Double.isNaN(d) || Double.isInfinite(d)) return Double.toString(d);
@@ -145,92 +217,99 @@ final class GraphPanel extends JPanel {
         if (net == null) return;
         Graphics2D g = (Graphics2D) g0.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        double k = Math.min(1.4, Math.min(getWidth() / (double) size.width, getHeight() / (double) size.height)) * zoom;
-        g.translate((getWidth() - size.width * k) / 2 + panX, (getHeight() - size.height * k) / 2 + panY);
-        g.scale(k, k);
-        g.translate(margin, 0);
+        double k = scale();
+        spread(k);
+        g.translate(getWidth() / 2.0 + panX, getHeight() / 2.0 + panY);
+        g.scale(k * zoom, k * zoom);
         g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
-        List<Runnable> labels = new ArrayList<>();
-        Map<Network.Node, Integer> exits = new HashMap<>();
-        // Wires that join the same two boxes are drawn as one.
-        Map<List<Object>, List<Network.Wire>> bundles = new java.util.LinkedHashMap<>();
-        for (Network.Wire w : net.wires)
-            bundles.computeIfAbsent(java.util.Arrays.asList(w.from(), w.to(), w.delayed()), key -> new ArrayList<>()).add(w);
-        for (List<Network.Wire> b : bundles.values()) drawWire(g, b, labels, exits);
-        for (Network.Node n : net.nodes) {
-            Point p = at.get(n);
-            g.setColor(Color.WHITE);
-            g.fillRoundRect(p.x - width(n) / 2, p.y - H / 2, width(n), H, 16, 16);
-            g.setColor(n.entry ? BLUE : INK);
-            g.setStroke(new BasicStroke(2));
-            g.drawRoundRect(p.x - width(n) / 2, p.y - H / 2, width(n), H, 16, 16);
-            g.setFont(g.getFont().deriveFont(Font.BOLD));
-            String s = n.title();
-            FontMetrics m = g.getFontMetrics();
-            while (s.length() > 2 && m.stringWidth(s) > width(n) - 12) s = s.substring(0, s.length() - 2) + "…";
-            g.drawString(s, p.x - m.stringWidth(s) / 2, p.y + m.getAscent() / 2 - 2);
-            g.setFont(g.getFont().deriveFont(Font.PLAIN));
-        }
-        labels.forEach(Runnable::run);
+        // In a crowded picture the plain wires are paler, and the loops go on top.
+        Color wire = new Color(INK.getRed(), INK.getGreen(), INK.getBlue(), (int) Math.max(40, Math.min(255, 255 * Math.sqrt(40.0 / Math.max(1, links.size())))));
+        for (boolean loops : new boolean[]{false, true})
+            for (Link l : links) if (l.delayed == loops) drawLink(g, l, loops ? LOOP : wire);
+        for (Item i : items) drawItem(g, i);
         g.dispose();
     }
 
-    private void drawWire(Graphics2D g, List<Network.Wire> bundle, List<Runnable> labels, Map<Network.Node, Integer> exits) {
-        Network.Wire w = bundle.get(0);
-        Point a = at.get(w.from());
-        String text = bundle.size() > 2 ? bundle.size() + " values" : String.join(", ", bundle.stream()
-                .map(x -> x.label() + (values == null ? "" : " = " + shown.apply(x.slot()))).toList());
-        Path2D path = new Path2D.Double();
-        double x2, y2, lx, ly;
-        if (w.delayed()) {
-            // Loops leave from the side and swing back up to the target's side.
-            Point b = at.get(w.to());
-            int side = a.x >= b.x ? 1 : -1;
-            double far = side * (w.to() == w.from() ? 45 : 170);
-            double x1 = a.x + side * width(w.from()) / 2.0;
-            x2 = b.x + side * width(w.to()) / 2.0;
-            y2 = b.y + (w.to() == w.from() ? 10 : 0);
-            double y1 = w.to() == w.from() ? a.y - 10 : a.y;
-            double out = side > 0 ? Math.max(x1, x2) + far : Math.min(x1, x2) + far;
-            path.moveTo(x1, y1);
-            path.curveTo(out, y1, out, y2, x2, y2);
-            lx = (x1 + x2) / 8 + out * 0.75;
-            if (w.to() == w.from()) lx = x2 + side * (38 + g.getFontMetrics().stringWidth(text) / 2.0);
-            ly = (y1 + y2) / 2;
-            g.setColor(LOOP);
-            g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1, new float[]{6, 5}, 0));
-            g.draw(path);
-            arrow(g, x2, y2, out - x2, 0);
-        } else {
-            double x1 = a.x, y1 = a.y + H / 2.0;
-            if (w.to() == null) {
-                int n = exits.merge(w.from(), 1, Integer::sum) - 1;
-                x1 = x2 = a.x + n * 30;
-                y2 = y1 + 48;
-                text = "OUT  " + text;
-            } else {
-                Point b = at.get(w.to());
-                x2 = b.x + Math.max(-W / 3.0, Math.min(W / 3.0, (a.x - b.x) / 6.0));
-                y2 = b.y - H / 2.0;
-            }
-            g.setColor(INK);
-            g.setStroke(new BasicStroke(1.8f));
-            g.drawLine((int) x1, (int) y1, (int) x2, (int) y2);
-            arrow(g, x2, y2, x1 - x2, y1 - y2);
-            double f = w.to() == null ? 1.25 : 0.6;
-            lx = x1 + (x2 - x1) * f;
-            ly = y1 + (y2 - y1) * f;
+    private void drawItem(Graphics2D g, Item i) {
+        java.awt.geom.RoundRectangle2D shape = new java.awt.geom.RoundRectangle2D.Double(i.x - i.w / 2, i.y - i.h / 2, i.w, i.h, 16, 16);
+        g.setColor(i.out ? BLUE : Color.WHITE);
+        g.fill(shape);
+        g.setColor(i.node != null && !i.node.entry ? INK : BLUE);
+        g.setStroke(new BasicStroke(i.node == null ? 1.2f : 2));
+        g.draw(shape);
+        String text = i.values.size() > 2 ? i.values.size() + " values" : String.join(", ", i.values.stream().map(w -> {
+            boolean known = i.node != null && w.label().equals(i.node.name);
+            return values == null ? known ? "" : w.label() : (known ? "" : w.label() + " = ") + shown.apply(w.slot());
+        }).toList());
+        if (i.node == null) {
+            g.setColor(i.out ? Color.WHITE : BLUE);
+            write(g, i, i.out ? "OUT  " + text : text, 0);
+            return;
         }
-        String shown = text;
-        int cx = (int) lx, cy = (int) ly;
-        labels.add(() -> {
-            FontMetrics m = g.getFontMetrics();
-            int tw = m.stringWidth(shown);
-            g.setColor(new Color(0xf8, 0xfa, 0xfc, 225));
-            g.fillRect(cx - tw / 2 - 3, cy - 9, tw + 6, 18);
-            g.setColor(w.delayed() ? LOOP : BLUE);
-            g.drawString(shown, cx - tw / 2, cy + 4);
-        });
+        Font plain = g.getFont();
+        g.setFont(plain.deriveFont(Font.BOLD));
+        write(g, i, i.node.title(), text.isEmpty() ? 0 : -9);
+        g.setFont(plain);
+        g.setColor(BLUE);
+        write(g, i, text, 10);
+    }
+
+    /** Writes text in the middle of an item, cut short when it is too long. */
+    private static void write(Graphics2D g, Item i, String s, int down) {
+        FontMetrics m = g.getFontMetrics();
+        while (s.length() > 2 && m.stringWidth(s) > i.w - 10) s = s.substring(0, s.length() - 2) + "…";
+        g.drawString(s, (float) (i.x - m.stringWidth(s) / 2.0), (float) (i.y + down + (m.getAscent() - m.getDescent()) / 2.0));
+    }
+
+    private void drawLink(Graphics2D g, Link l, Color c) {
+        Item a = l.from, b = l.to;
+        g.setColor(c);
+        g.setStroke(l.delayed ? new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1, new float[]{6, 5}, 0) : new BasicStroke(1.5f));
+        Path2D path = new Path2D.Double();
+        if (a == b) {
+            // Out of the top or bottom and back in at the side, around the corner with the most room.
+            int[] corner = freeCorner(a);
+            int sx = corner[0], sy = corner[1];
+            double x = a.x + sx * a.w / 2, y = a.y + sy * a.h / 2;
+            path.moveTo(x - sx * 22, y);
+            path.curveTo(x - sx * 22, y + sy * 30, x + sx * 30, y + sy * 24, x + sx * 26, y - sy * 6);
+            path.quadTo(x + sx * 24, y - sy * 16, x + sx * 9, y - sy * 16);
+            g.draw(path);
+            arrow(g, x, y - sy * 16, sx, 0);
+            return;
+        }
+        // Dashed wires bend, so a wire there and a wire back stay apart.
+        double bend = l.delayed ? 0.18 : 0;
+        double cx = (a.x + b.x) / 2 - (b.y - a.y) * bend, cy = (a.y + b.y) / 2 + (b.x - a.x) * bend;
+        double[] p = border(a, cx, cy), q = border(b, cx, cy);
+        path.moveTo(p[0], p[1]);
+        path.quadTo(cx, cy, q[0], q[1]);
+        g.draw(path);
+        if (l.arrow) arrow(g, q[0], q[1], cx - q[0], cy - q[1]);
+    }
+
+    /** The corner of an item, as {left or right, up or down}, that is farthest from its other wires. */
+    private int[] freeCorner(Item a) {
+        int[] best = null;
+        double most = -1;
+        for (int[] c : new int[][]{{1, -1}, {1, 1}, {-1, -1}, {-1, 1}}) {
+            double room = 10;
+            for (Link l : links) {
+                if (l.from == l.to || l.from != a && l.to != a) continue;
+                Item b = l.from == a ? l.to : l.from;
+                double[] p = border(a, b.x, b.y);
+                room = Math.min(room, Math.hypot((p[0] - a.x) / a.w * 2 - c[0], (p[1] - a.y) / a.h * 2 - c[1]));
+            }
+            if (room > most + 1e-9) { most = room; best = c; }
+        }
+        return best;
+    }
+
+    /** Where the line from the middle of an item to (x, y) leaves the item. */
+    private static double[] border(Item i, double x, double y) {
+        double dx = x - i.x, dy = y - i.y;
+        double f = Math.min(1, Math.min(i.w / 2 / Math.max(1e-9, Math.abs(dx)), i.h / 2 / Math.max(1e-9, Math.abs(dy))));
+        return new double[]{i.x + dx * f, i.y + dy * f};
     }
 
     private static void arrow(Graphics2D g, double x, double y, double dx, double dy) {

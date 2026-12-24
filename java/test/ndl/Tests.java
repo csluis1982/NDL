@@ -151,6 +151,12 @@ public final class Tests {
         is("index out of range while running", Double.isNaN(arr("o = [10, 20][p];")), true);
         is("element by element", arr("o = sum(abs([-1, 2, -3]) * 2 + 1);"), 15.0);
         is("min and max", arr("o = max([3, 9, 2]) * 10 + min([3, 9, 2]) + max(1, 2) * 100;"), 292.0);
+        is("range", arr("let a = [0..10]; o = len(a) * 100 + sum(a) + a[9];"), 1054.0);
+        is("range with consts and maths", arr("const N = 4; net N() -> (o: Float) { let a = [N - 2..N * 2]; o = a[0] * 100 + len(a) * 10 + a[5]; }", Map.of(), 1), 267.0);
+        is("range is an ordinary array", arr("o = dot([0..3] * p, [1..4]) + sum([[0..2], [5..7]][1]) + sum([4..4]);"), 27.0);
+        is("range inside a comprehension", arr("let m = [[i..i + 3] for i in 0..2]; o = m[1][2] * 10 + len(m);"), 32.0);
+        is("range in a lambda", arr("upto = \\n. [0..n]; net N(p: Float = 2) -> (o: Float) { o = sum(upto(5)) * p; }", Map.of(), 1), 20.0);
+        is("range equals the long form", CCompiler.toC(net("net N() -> (o: Float[5]) { o = [2..7]; }")), CCompiler.toC(net("net N() -> (o: Float[5]) { o = [i for i in 2..7]; }")));
         is("generator", arr("o = sum(i for i in 0..5) + prod(i + 1 for i in 0..4);"), 34.0);
         is("known test skips the other side", arr("net N() -> (o: Float) { let p: Float[3] = [i == 0 ? 7 : p[i - 1] for i in 0..3]; o = p[2]; }", Map.of(), 3), 7.0);
         is("array reads its earlier elements from the step before", arr("net N() -> (o: Float) { let p: Float[3] = [i == 0 ? 7 : p[i - 1] for i in 0..3]; o = p[2]; }", Map.of(), 2), 0.0);
@@ -250,6 +256,10 @@ public final class Tests {
         badArr("o = sum([1, [2]]);", "same size");
         badArr("o = sum(i for i in 0..p);", "known before the program runs");
         badArr("o = sum(i for i in 3..1);", "goes backwards");
+        badArr("o = sum([3..1]);", "goes backwards");
+        badArr("o = sum([0..p]);", "known before the program runs");
+        badArr("o = sum([0..2.5]);", "whole number");
+        badArr("o = sum([0..3, 7]);", "expected ']'");
         badArr("o = Scale(v: [1, 2], k: 1).w[0];", "is an array[3] but gets an array[2]");
         badArr("o = Scale(v: [1, 2, 3], k: 1).w[0];", "name the node with let first");
         badArr("let c: Num[3] = [1, 2]; o = c[0];", "is an array[3] but gets an array[2]");
@@ -951,7 +961,32 @@ public final class Tests {
         for (java.awt.Component x : c.getComponents()) if (x instanceof java.awt.Container y) lay(y);
     }
 
+    /** The picture of the network: no boxes touch, all are in the panel, and it is the same every time. */
+    private static void graph() throws Exception {
+        for (String f : new String[]{"LCR", "ex", "traffic", "sort8", "xor", "bst", "lambda"}) {
+            Network n = fresh(f + ".ndl");
+            for (int[] size : new int[][]{{1200, 700}, {520, 200}}) {
+                GraphPanel p = new GraphPanel(), q = new GraphPanel();
+                p.setSize(size[0], size[1]);
+                q.setSize(size[0], size[1]);
+                p.setNetwork(n);
+                q.setNetwork(n);
+                List<java.awt.geom.Rectangle2D> boxes = p.boxes();
+                int touch = 0, outside = 0;
+                var panel = new java.awt.Rectangle(-1, -1, size[0] + 2, size[1] + 2);
+                for (int i = 0; i < boxes.size(); i++) {
+                    if (!panel.contains(boxes.get(i))) outside++;
+                    for (int j = 0; j < i; j++) if (boxes.get(i).intersects(boxes.get(j))) touch++;
+                }
+                is(f + " boxes that touch", touch, 0);
+                is(f + " boxes outside the panel", outside, 0);
+                is(f + " is drawn the same again", q.boxes().equals(boxes), true);
+            }
+        }
+    }
+
     public static void main(String[] a) throws Exception {
+        graph();
         decimalPoint();
         is("netexamp c + a*b", out(file("netexamp.ndl"), Map.of("c", "5", "a", "3", "b", "4"), 1, 1), 17.0);
         is("call form", out(file("ex.ndl"), Map.of(), 1, 1), 33.0);

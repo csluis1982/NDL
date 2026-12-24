@@ -635,6 +635,8 @@ net Arrays() -> (out: Float) {
 - **Counting starts at 0.** `a[0]` is the first element, and `a[2]` the last of three.
 - `[formula for i in 0..N]` makes an array by working out the formula for
   `i = 0, 1, ..., N-1`. The end, `N`, is **left out**.
+- `[0..N]` is short for `[i for i in 0..N]`: the whole numbers themselves. `[0..10]` is 0 to 9, ten
+  numbers, and `[3..6]` is `[3, 4, 5]`. A range fills a whole array: `[0..3, 7]` is a mistake.
 - `const` names a number that never changes. Sizes and ranges must be known before the program runs.
 
 ### Array types
@@ -810,8 +812,11 @@ In the simulator and the output table a reference shows as its position, and `no
 
 After **F5** the right side shows:
 
-- **The graph** at the top: the boxes and wires. Use the mouse wheel to zoom, drag to
-  move, and double-click to fit. Dashed wires carry values from the step before. F11 or
+- **The graph** at the top: the boxes and wires. Boxes that are connected sit close together,
+  with the busiest ones near the middle, and the picture fills the panel. A value is written
+  in the box it comes from; a box with several values has a small label for each. Dashed
+  wires carry values from the step before, and blue labels with **OUT** are the net's
+  outputs. Use the mouse wheel to zoom, drag to move, and double-click to fit. F11 or
   **Full graph** gives it the whole window.
 - **The plot**: the net's outputs over time.
 - **The input table** (bottom left). Type a number, or a **formula of `t`**, such as `sin(t)`
@@ -1316,7 +1321,7 @@ import Gates as G;                        then G.xor(a, b)
 
 maths    + - * / % ^   == != < <= > >=   && || !   test ? a : b   PI
          sin cos tan asin acos atan tanh exp log sqrt abs floor ceil round sign min max pow
-arrays   [1, 2, 3]   [f(i) for i in 0..N]   a[i]   a[i][j]   Num[N]   Num[2][3]
+arrays   [1, 2, 3]   [0..N]   [f(i) for i in 0..N]   a[i]   a[i][j]   Num[N]   Num[2][3]
          sum prod min max len dot   element-by-element maths   boxes.out
 objects  type P = { x: Num, next: Ref P };   P { x: 1, next: none }   p.x   p with { x: 2 }   P[N]
 refs     Ref P   none   r == none   ps[r].x   ref(n)   num(r)
