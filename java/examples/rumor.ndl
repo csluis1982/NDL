@@ -1,0 +1,27 @@
+// A rumor spreading through a village. Does everybody hear it in the end?
+// Every villager is a box, and the wires say who tells whom.
+// Press F8 to go one step at a time.
+type Num = Float;
+
+// A villager knows the rumor if they started it, knew it already, or hear it now.
+node Villager(starts: Bool, knew: Bool, hears: Bool) -> (knows: Bool) {
+    knows = starts || knew || hears;
+}
+
+node Count(a: Bool, b: Bool, c: Bool) -> (part: Num) { part = (a + b + c) / 3; }
+
+// The inputs say who starts the rumor.
+net Rumor(ann_starts: Bool = true, bob_starts: Bool = false, cat_starts: Bool = false) -> (spread: Num) {
+    // Ann tells Bob, Bob tells Cat, and Cat tells Ann.
+    // was_ holds what each one knew in the step before, so the rumor moves one villager per step.
+    let was_ann = ann.knows;
+    let was_bob = bob.knows;
+    let was_cat = cat.knows;
+
+    let ann = Villager(starts: ann_starts, knew: was_ann, hears: was_cat);
+    let bob = Villager(starts: bob_starts, knew: was_bob, hears: was_ann);
+    let cat = Villager(starts: cat_starts, knew: was_cat, hears: was_bob);
+
+    let village = Count(a: ann.knows, b: bob.knows, c: cat.knows);
+    spread = village.part;      // 0 is nobody, 1 is the whole village
+}
