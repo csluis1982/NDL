@@ -1,0 +1,39 @@
+// Quantum tunnelling: a particle meets a wall that it has too little energy to cross.
+// A ball would always bounce back. A quantum particle is a wave, and part of it gets through.
+// Press F6 and watch the plot: before falls and after rises when the wave reaches the wall.
+// By step 400 about 7% is through. Pause there: later the waves come back from the ends.
+// Then change wall in the input table: 0 is no wall, and a higher wall lets less through.
+type Num = Float;
+
+const N = 64;          // places where the particle can be
+const LEFT = 32;       // the wall stands on the places LEFT to RIGHT - 1
+const RIGHT = 34;
+const FROM = 16;       // where the particle starts
+const WIDE = 5;        // how spread out it is
+const K = 1;           // how fast it goes to the right; its energy is about 1 - cos(K) = 0.46, and the wall takes 1
+const STEP = 0.1;      // time that passes in each step, whatever dt is
+
+// The energy of a wave at one place, from its value there, its neighbours and the wall.
+func energy(left: Num, here: Num, right: Num, wall: Num) -> (e: Num) {
+    e = here - (left + right) / 2 + wall * here;
+}
+
+net Tunnel(t: Num, wall: Num = 1) -> (before: Num, inside: Num, after: Num) {
+    let start = t == 0;
+    let size = [exp(-((i - FROM) / WIDE) ^ 2) for i in 0..N];
+    let height = [i >= LEFT && i < RIGHT ? wall : 0 for i in 0..N];
+
+    // The wave is a complex number at every place: re + i * im. The two halves drive each other
+    // (Schroedinger's equation). Outside the N places the wave is 0.
+    let re: Num[N] = [start ? size[i] * cos(K * i)
+        : re[i] + STEP * energy(i > 0 ? im[i - 1] : 0, im[i], i < N - 1 ? im[i + 1] : 0, height[i]) for i in 0..N];
+    let im: Num[N] = [start ? size[i] * sin(K * i)
+        : im[i] - STEP * energy(i > 0 ? re[i - 1] : 0, re[i], i < N - 1 ? re[i + 1] : 0, height[i]) for i in 0..N];
+
+    // The chance of finding the particle at each place, and on each side of the wall.
+    let chance = re ^ 2 + im ^ 2;
+    let total = sum(chance);
+    before = sum(chance[i] for i in 0..LEFT) / total;
+    inside = sum(chance[i] for i in LEFT..RIGHT) / total;
+    after  = sum(chance[i] for i in RIGHT..N) / total;
+}
