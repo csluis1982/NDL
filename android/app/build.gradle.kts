@@ -17,7 +17,8 @@ plugins {
  * The language, compiler and simulator are the ones of ndl.jar: the build compiles ../java/src as it is.
  * This task then makes the classes fit Android, without changing what they do:
  *  - the Swing windows are left out (the app has its own screens), and so is every method that needs them;
- *  - four library calls that older Androids lack go to ndl.Compat, which does the same.
+ *  - four library calls that older Androids lack, and the geometry of java.awt that the layout of the graph uses,
+ *    go to ndl.Compat, which does the same.
  */
 abstract class PrepareEngine : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -44,6 +45,12 @@ abstract class PrepareEngine : DefaultTask() {
             .map { f -> ClassNode().also { ClassReader(f.readBytes()).accept(it, 0) } }
         if (all.isEmpty()) throw GradleException("The NDL engine was not compiled")
         for (c in all) if (c.name.substringAfter("ndl/").substringBefore("$") in windows) dropped += c.name
+        // First, so that the layout of the graph is not taken for a window.
+        for (c in all) if (c.name == "ndl/GraphLayout") for (m in c.methods) for (i in m.instructions) {
+            if (i is TypeInsnNode && i.desc == "java/awt/geom/Rectangle2D\$Double") i.desc = "ndl/Compat\$Box"
+            if (i is MethodInsnNode && i.owner == "java/awt/geom/Rectangle2D\$Double") i.owner = "ndl/Compat\$Box"
+            if (i is MethodInsnNode && i.owner == "java/awt/geom/Line2D" && i.name == "linesIntersect") i.owner = "ndl/Compat"
+        }
         for (c in all) if (Regex(".*\\$\\d+").matches(c.name) && (desktop(c.superName) || c.interfaces.any { desktop(it) })) dropped += c.name
         val kept = all.filter { it.name !in dropped }
         for (c in kept) {
@@ -147,8 +154,8 @@ android {
         applicationId = "ndl.editor"      // not ndl.android: another NDL app already has that name
         minSdk = 26          // java.nio.file, which modules use
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -138,6 +138,61 @@ public class AppTest {
         }
     }
 
+    /** No boxes of the graph touch, and all are on the screen. */
+    @Test public void graphHasAPlaceForEveryBox() throws Exception {
+        for (String n : new String[]{"LCR", "ex", "traffic", "sort8", "xor", "bst", "lambda", "ideologies"}) {
+            example(n + ".ndl");
+            load();
+            for (boolean full : new boolean[]{false, true}) {
+                a.simulator.setFull(full);
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+                GraphView g = a.simulator.graph;
+                java.util.List<android.graphics.RectF> boxes = g.boxes();
+                assertTrue(n, boxes.size() > 1);
+                for (int i = 0; i < boxes.size(); i++) {
+                    android.graphics.RectF b = boxes.get(i);
+                    assertTrue(n + " " + b, b.left >= -1 && b.top >= -1 && b.right <= g.getWidth() + 1 && b.bottom <= g.getHeight() + 1);
+                    for (int j = 0; j < i; j++) assertFalse(n + " boxes touch", android.graphics.RectF.intersects(b, boxes.get(j)));
+                }
+                if (n.equals("ideologies")) shot("graph-ideologies" + (full ? "-full" : ""));
+            }
+            a.simulator.setFull(false);
+            a.select(0);
+        }
+    }
+
+    @Test public void scatterPlot() throws Exception {
+        example("modules/scatter.ndl");
+        load();
+        ScatterView s = a.simulator.scatter;
+        a.simulator.points.performClick();
+        assertEquals(View.GONE, a.simulator.graph.getVisibility());
+        assertEquals("No points yet: tap Run", s.result.getText().toString());
+        assertEquals("x y Line", s.xs.now + " " + s.ys.now + " " + s.curves.now);
+        a.simulator.speed.setText("200");
+        step();
+        a.simulator.play.performClick();
+        until("many points", () -> a.simulator.status.getText().toString().matches("Step \\d{4,}.*") && s.result.getText().toString().contains("R² ="));
+        a.simulator.play.performClick();
+        s.refresh();
+        String line = s.result.getText().toString();
+        assertTrue(line, line.matches("y = (1\\.9|2|2\\.0)\\d* x \\+ (2\\.[6-9]|3)\\S*     R² = 0\\.9.*points"));
+        shot("scatter");
+        s.ys.setSelection(s.ys.getCount() - 2);
+        until("another output", () -> "bell".equals(s.ys.now));
+        s.curves.setSelection(7);
+        until("another curve", () -> s.curves.now == Fit.Kind.BELL);
+        assertTrue(s.result.getText().toString(), s.result.getText().toString().contains("exp(-(x - m)²"));
+        shot("scatter-bell");
+        s.curves.setSelection(s.curves.getCount() - 1);
+        until("an output as the curve", () -> s.result.getText().toString().startsWith("curve: density"));
+        a.simulator.setFull(true);
+        shot("scatter-full");
+        a.simulator.setFull(false);
+        a.simulator.points.performClick();
+        assertEquals(View.VISIBLE, a.simulator.graph.getVisibility());
+    }
+
     /** Where people write 0,5 the app must still write 0.5, which NDL can read. */
     @Test public void decimalPointInEveryLanguage() throws Exception {
         java.util.Locale was = java.util.Locale.getDefault();

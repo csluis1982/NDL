@@ -29,14 +29,16 @@ final class SimulatorView extends LinearLayout {
 
     final GraphView graph;
     final PlotView plot;
-    final Button play, step, reset, big;
+    final ScatterView scatter;
+    final Button play, step, reset, big, points;
+    private final Button[] zooms;
     final TextView status;
     final EditText dt, speed;
     private final LinearLayout low, tables, inputs, tools;
     private final Signals signals = new Signals();
     private final List<EditText> fields = new ArrayList<>();
     private final List<String> applied = new ArrayList<>();
-    private boolean full;
+    private boolean full, scattered, typing;
     private String usedDt = "";
     java.util.function.Consumer<Boolean> onFull = b -> { };
 
@@ -47,8 +49,10 @@ final class SimulatorView extends LinearLayout {
         step = Ui.button(c, "Step", () -> start(true));
         reset = Ui.button(c, "Reset", this::restart);
         big = Ui.button(c, "Full graph", () -> setFull(!full));
+        points = Ui.button(c, "Scatter", () -> setScatter(!scattered));
+        points.setContentDescription("Scatter plot");
         LinearLayout one = Ui.box(c, false);
-        for (Button b : new Button[]{play, step, reset, big}) {
+        for (Button b : new Button[]{play, step, reset, big, points}) {
             b.setSingleLine(true);
             b.setPadding(0, 0, 0, 0);
             one.addView(b, Ui.at(0, Ui.WRAP, 1));
@@ -73,15 +77,17 @@ final class SimulatorView extends LinearLayout {
         Button in = Ui.button(c, "+", () -> graph().zoomBy(1.25)), out = Ui.button(c, "−", () -> graph().zoomBy(0.8));
         in.setContentDescription("Zoom in");
         out.setContentDescription("Zoom out");
-        tools.addView(in);
-        tools.addView(out);
-        tools.addView(Ui.button(c, "Fit", () -> graph().fit()));
+        zooms = new Button[]{in, out, Ui.button(c, "Fit", () -> graph().fit())};
+        for (Button z : zooms) tools.addView(z);
         addView(tools, Ui.at(Ui.FILL, Ui.WRAP, 0));
         whenDone(dt, this::restart);
         whenDone(speed, this::readSpeed);
 
         graph = new GraphView(c);
         addView(graph, Ui.at(Ui.FILL, 0, 6));
+        scatter = new ScatterView(c);
+        scatter.setVisibility(GONE);
+        addView(scatter, Ui.at(Ui.FILL, 0, 6));
         low = Ui.box(c, true);
         low.addView(Ui.line(c));
         plot = new PlotView(c);
@@ -140,13 +146,37 @@ final class SimulatorView extends LinearLayout {
     void setFull(boolean on) {
         full = on;
         low.setVisibility(on ? GONE : VISIBLE);
-        big.setText(on ? "Show all" : "Full graph");
+        nameButtons();
         onFull.accept(on);
+    }
+
+    boolean isScatter() { return scattered; }
+
+    /** Shows the scatter plot in the place of the graph. The desktop has a window for it. */
+    void setScatter(boolean on) {
+        scattered = on;
+        for (Button z : zooms) z.setVisibility(on ? GONE : VISIBLE);
+        nameButtons();
+        showPicture();
+        if (on) scatter.refresh();
+    }
+
+    private void nameButtons() {
+        big.setText(full ? "Show all" : scattered ? "Full plot" : "Full graph");
+        points.setText(scattered ? "Graph" : "Scatter");
+        points.setContentDescription(scattered ? "Network graph" : "Scatter plot");
+    }
+
+    private void showPicture() {
+        boolean room = !typing || full;
+        graph.setVisibility(room && !scattered ? VISIBLE : GONE);
+        scatter.setVisibility(room && scattered ? VISIBLE : GONE);
     }
 
     /** With the keyboard up there is little room; the tables, where the user types, get it. */
     void keyboard(boolean up) {
-        graph.setVisibility(up && !full ? GONE : VISIBLE);
+        typing = up;
+        showPicture();
         plot.setVisibility(up ? GONE : VISIBLE);
     }
 
@@ -223,6 +253,9 @@ final class SimulatorView extends LinearLayout {
             List<String> outs = new ArrayList<>();
             for (Network.Terminal o : net.terminals) outs.add(o.label());
             plot.reset(outs);
+            List<String> columns = new ArrayList<>(List.of("t"));
+            for (Network.Terminal o : net.terminals) columns.add(o.type() == Network.Type.STR ? null : o.label());
+            scatter.reset(columns, plot.rows());
             graph.setValues(null);
             signals.load(net);
         }
@@ -319,6 +352,7 @@ final class SimulatorView extends LinearLayout {
         Network.Type[] types = net.types();
         graph.setValues(k -> text(f.sim, types[k], f.values[k]));
         plot.add(f.rows);
+        if (scattered) scatter.more();
         signals.show(f);
         boolean odd = false;
         for (int k = 0; k < f.values.length; k++) odd |= types[k] == Network.Type.NUM && !Double.isFinite(f.values[k]);
