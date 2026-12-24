@@ -1,0 +1,47 @@
+// Two opposite ideologies, red and blue, spread through a group of ten people.
+// An opinion goes from -1 (convinced red) over 0 (undecided) to 1 (convinced blue).
+// Friends pull each other's opinions together, but friends who differ by more than tolerance
+// push each other away. zeal is how much an opinion feeds itself.
+//
+// Press F6 and watch the opinions in the plot. Then change the inputs and press Reset:
+//   zeal 0.8, tolerance 1.5   each leader wins over the friends around them: two camps
+//   zeal 0,   tolerance 1.5   friends keep each other moderate; only the leaders are extreme
+//   zeal 0.8, tolerance 0.8   the leaders put their own friends off, who join the other side
+type Num = Float;
+
+const N = 10;          // people
+const PACE = 0.03;     // how fast people change their minds
+
+// What a friend does to me: pull me closer, or push me away.
+func effect(me: Num, friend: Num, tolerance: Num) -> (e: Num) {
+    e = abs(friend - me) <= tolerance ? friend - me : me - friend;
+}
+
+// leaning is what I think by myself. It is small for most people. A leader's is so strong
+// that no friend can change it.
+node Person(me: Num, friends: Num[3], leaning: Num, zeal: Num, tolerance: Num) -> (opinion: Num) {
+    opinion = max(-1, min(1, me + PACE * (leaning + zeal * me + sum(effect(me, friends[k], tolerance) for k in 0..3) / 3)));
+}
+
+// The share of the group on each side.
+node Count(opinions: Num[N]) -> (red: Num, blue: Num) {
+    red  = sum(opinions[i] < -0.5 for i in 0..N) / N;
+    blue = sum(opinions[i] > 0.5 for i in 0..N) / N;
+}
+
+net Ideologies(zeal: Num = 0.8, tolerance: Num = 1.5) -> (red: Num, blue: Num, opinion: Num[N]) {
+    // Everybody starts at 0. Person 0 leads the reds and person 5 the blues.
+    // Row i of the second list holds the three friends of person i. People 0 to 4 are one
+    // circle of friends and 5 to 9 the other; 1-6, 2-7 and 3-8 are friends across the circles.
+    // In each step people make up their minds in turn, from person 0 to person 9.
+    let p = [Person(me: p[i].opinion,
+                    leaning: [-3, 0.02, -0.01, 0.03, -0.02, 3, -0.03, 0.01, -0.02, 0.02][i],
+                    friends: [p[[[1, 2, 3], [0, 4, 6], [0, 4, 7], [0, 4, 8], [1, 2, 3],
+                                 [6, 7, 8], [5, 9, 1], [5, 9, 2], [5, 9, 3], [6, 7, 8]][i][k]].opinion for k in 0..3],
+                    zeal: zeal, tolerance: tolerance) for i in 0..N];
+
+    opinion = p.opinion;
+    let count = Count(opinions: p.opinion);
+    red = count.red;
+    blue = count.blue;
+}
