@@ -642,7 +642,7 @@ final class Parser {
 
     private boolean startsFor() { return cur().is("for") && peek(1).kind() == Token.Kind.IDENT && peek(2).is("in"); }
 
-    /** [a, b] or [x * 2 for i in 0..n] */
+    /** [a, b] or [x * 2 for i in 0..n] or [0..n], which is short for [i for i in 0..n] */
     private Ast.Expr array() {
         Token at = arrays();
         List<Ast.Expr> items = new ArrayList<>();
@@ -651,6 +651,12 @@ final class Parser {
         if (startsFor()) {
             next();
             Ast.Expr c = comprehension(at, first);
+            expect("]");
+            return c;
+        }
+        if (accept("..")) {
+            Token var = new Token(Token.Kind.IDENT, "[..]", at.line(), at.col(), at.start(), at.end());   // no program can use this name
+            Ast.Expr c = new Ast.Comp(at, new Ast.Var(var, var.text()), var, first, expr());
             expect("]");
             return c;
         }
