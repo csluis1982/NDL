@@ -242,6 +242,11 @@ public final class MainActivity extends Activity {
         showSymbols();
     }
 
+    private void toggleScatter() {
+        simulator.setScatter(tab != SIMULATOR || !simulator.isScatter());
+        select(SIMULATOR);
+    }
+
     private void toggle(int k) { select(tab == k ? (wide ? SIMULATOR : EDITOR) : k); }
 
     private void hideKeyboard() {
@@ -321,6 +326,7 @@ public final class MainActivity extends Activity {
         item(s, "Run or Pause", () -> press(simulator.play));
         item(s, "One Step", () -> press(simulator.step));
         item(s, "Reset", () -> press(simulator.reset));
+        item(s, "Scatter Plot On or Off", this::toggleScatter);
         item(s, "SKI Terminal", () -> toggle(SKI));
         item(s, "lambdac Terminal", () -> toggle(LAMBDAC));
     }
@@ -363,6 +369,7 @@ public final class MainActivity extends Activity {
             case KeyEvent.KEYCODE_MINUS -> shift ? () -> simulator.graph.zoomBy(0.8) : () -> zoom(-2);
             case KeyEvent.KEYCODE_0 -> simulator.graph::fit;
             case KeyEvent.KEYCODE_F9 -> () -> compileTo("c");
+            case KeyEvent.KEYCODE_P -> this::toggleScatter;
             case KeyEvent.KEYCODE_T -> () -> toggle(SKI);
             case KeyEvent.KEYCODE_L -> () -> toggle(LAMBDAC);
             default -> null;
@@ -661,15 +668,15 @@ public final class MainActivity extends Activity {
     }
 
     void simulate() {
-        compile(n -> checker.execute(() -> {
-            GraphView.Picture p = new GraphView.Picture(n);
+        compile(n -> { double shape = simulator.graph.shape(); checker.execute(() -> {
+            GraphView.Picture p = new GraphView.Picture(n, shape);
             Ui.MAIN.post(() -> {
                 if (isDestroyed()) return;
                 simulator.load(n, p);
                 select(SIMULATOR);
                 say("Loaded into the simulator");
             });
-        }));
+        }); });
     }
 
     // ---- the C code tab ----

@@ -23,6 +23,9 @@ final class PlotView extends View {
         setContentDescription("Chart of the outputs over time");
     }
 
+    /** The rows drawn now; the scatter plot shows the same ones. */
+    List<double[]> rows() { return rows; }
+
     void reset(List<String> names) { this.names = names; rows.clear(); invalidate(); }
 
     void add(List<double[]> more) {

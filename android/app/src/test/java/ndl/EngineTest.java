@@ -120,6 +120,38 @@ public class EngineTest {
         assertTrue(made > 12);
     }
 
+    /** The layout of the graph uses Compat here and java.awt there. */
+    @Test public void sameGraphLayout() throws Exception {
+        java.util.Random r = new java.util.Random(7);
+        // The tests are compiled for Android, so java.awt has to be asked for by name.
+        Class<?> num = double.class, box = Class.forName("java.awt.geom.Rectangle2D$Double");
+        Method cross = Class.forName("java.awt.geom.Line2D").getMethod("linesIntersect", num, num, num, num, num, num, num, num);
+        Method in = box.getMethod("intersectsLine", num, num, num, num);
+        for (int k = 0; k < 200_000; k++) {
+            Object[] o = new Object[8];
+            double[] v = new double[8];
+            for (int i = 0; i < 8; i++) o[i] = v[i] = k % 2 == 0 ? r.nextInt(5) : r.nextDouble();        // small whole numbers touch often
+            String what = java.util.Arrays.toString(v);
+            assertEquals(what, cross.invoke(null, o), Compat.linesIntersect(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]));
+            assertEquals(what, in.invoke(box.getConstructor(num, num, num, num).newInstance(v[0], v[1], v[2] + 1, v[3] + 1), v[4], v[5], v[6], v[7]),
+                    new Compat.Box(v[0], v[1], v[2] + 1, v[3] + 1).intersectsLine(v[4], v[5], v[6], v[7]));
+        }
+        try (Desktop d = new Desktop()) {
+            Method m = d.loader.loadClass("ndl.GraphLayout").getDeclaredMethod("place", double[].class, double[].class, List.class, double.class);
+            m.setAccessible(true);
+            for (int n : new int[]{1, 2, 7, 15, 30, 50, 90, 150}) {
+                double[] w = new double[n], h = new double[n];
+                List<int[]> ends = new ArrayList<>();
+                for (int i = 0; i < n; i++) {
+                    w[i] = 84 + r.nextInt(100);
+                    h[i] = r.nextBoolean() ? 44 : 22;
+                    for (int j = 0; j < 2; j++) ends.add(new int[]{i, r.nextInt(n)});
+                }
+                assertArrayEquals(n + " boxes", (double[][]) m.invoke(null, w, h, ends, 1.3), GraphLayout.place(w, h, ends, 1.3));
+            }
+        }
+    }
+
     /** Nothing that Android lacks may be left in the engine. */
     @Test public void noDesktopClassesLeft() throws Exception {
         String jar = Compiler.class.getProtectionDomain().getCodeSource().getLocation().getPath();

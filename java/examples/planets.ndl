@@ -1,0 +1,125 @@
+// The solar system: the Sun and its eight planets, all pulling on each other by gravity.
+// Distances are in astronomical units (AU: the Earth is 1 AU from the Sun) and t is in years
+// since noon on 1 January 2000. The planets start where they really were on that day.
+//
+// Press F5, then Ctrl+P for the scatter plot. Choose earth.x across and earth.y up, and press F6:
+// the planet draws its orbit, seen from above. Mercury and Mars show best that orbits are not circles.
+//   dt 0.001   Mercury to Mars (Mars needs 1.9 years, about 1900 steps)
+//   dt 0.006   Jupiter (12 years) and Saturn (29 years). With steps this big Mercury still has the right
+//              orbit, but moves along it at slightly the wrong speed; use 0.001 or less to follow it.
+//   Uranus needs 84 years and Neptune 165, which is more than the 5000 steps the plot shows:
+//   you see a part of their orbits. Raise "Steps per frame" to go faster.
+//
+// sun shows how the planets, Jupiter above all, make the Sun wobble. error is how much the total
+// energy has changed since the start. It should stay near 0: that shows the steps are small enough.
+// Try heavy = 100 and Reset: Jupiter with 100 times its mass disturbs the other planets.
+type Num = Float;
+type Place = { x: Num, y: Num, z: Num };
+
+// The shape and position of an orbit, as astronomers give it. The angles are in degrees.
+type Orbit = {
+    a: Num,        // half the length of the orbit, in AU
+    e: Num,        // how far from a circle: 0 is a circle
+    tilt: Num,     // the angle to the plane of the Earth's orbit
+    long: Num,     // where the planet is (its mean longitude)
+    peri: Num,     // where it comes closest to the Sun
+    node_at: Num   // where it crosses the plane of the Earth's orbit, going up
+};
+
+const N = 9;                                  // the Sun is body 0, Mercury 1, ... Neptune 8
+const G = (0.01720209895 * 365.25) ^ 2;       // gravity, for AU, years and the mass of the Sun
+
+func rad(degrees: Num) -> (r: Num) { r = degrees * PI / 180; }
+
+// Kepler's equation m = E - e * sin(E), solved for E with n rounds of Newton's method.
+func kepler(m: Num, e: Num, E: Num, n: Num) -> (r: Num) {
+    r = n == 0 ? E : kepler(m, e, E - (E - e * sin(E) - m) / (1 - e * cos(E)), n - 1);
+}
+
+// Where a planet is and how fast it goes, from its orbit.
+net Start(o: Orbit, mass: Num) -> (pos: Num[3], vel: Num[3]) {
+    let m = rad(o.long - o.peri);
+    let E = kepler(m, o.e, m, 8);
+    let b = sqrt(1 - o.e ^ 2);
+    let speed = sqrt(G * (1 + mass) / o.a) / (1 - o.e * cos(E));
+
+    // In the plane of the orbit: p points to the place closest to the Sun, q is at a right angle to it.
+    let w = rad(o.peri - o.node_at);
+    let O = rad(o.node_at);
+    let i = rad(o.tilt);
+    let p = [cos(w) * cos(O) - sin(w) * sin(O) * cos(i), cos(w) * sin(O) + sin(w) * cos(O) * cos(i), sin(w) * sin(i)];
+    let q = [-sin(w) * cos(O) - cos(w) * sin(O) * cos(i), -sin(w) * sin(O) + cos(w) * cos(O) * cos(i), cos(w) * sin(i)];
+
+    pos = p * (o.a * (cos(E) - o.e)) + q * (o.a * b * sin(E));
+    vel = p * (-speed * sin(E)) + q * (speed * b * cos(E));
+}
+
+// Newton's law: every other body pulls with G * mass / distance ^ 2.
+// A body doesn't pull itself: there the distance is 0.
+func distance(a: Num[3], b: Num[3]) -> (d: Num) { d = sqrt(sum((a[k] - b[k]) ^ 2 for k in 0..3)); }
+func pull(way: Num, d: Num, mass: Num) -> (acc: Num) { acc = d == 0 ? 0 : G * mass * way / d ^ 3; }
+
+node Pull(here: Num[3], pos: Num[N][3], mass: Num[N]) -> (acc: Num[3]) {
+    acc = [sum(pull(pos[j][k] - here[k], distance(pos[j], here), mass[j]) for j in 0..N) for k in 0..3];
+}
+
+// Energy of movement, minus the energy of gravity between every two bodies.
+node Energy(pos: Num[N][3], vel: Num[N][3], mass: Num[N]) -> (e: Num) {
+    e = sum(mass[i] * dot(vel[i], vel[i]) / 2 for i in 0..N)
+        - sum(sum(j <= i ? 0 : G * mass[i] * mass[j] / distance(pos[i], pos[j]) for j in 0..N) for i in 0..N);
+}
+
+// Where a planet is, seen from the Sun.
+func from(p: Num[3], sun: Num[3]) -> (r: Place) {
+    r = Place { x: p[0] - sun[0], y: p[1] - sun[1], z: p[2] - sun[2] };
+}
+
+net Planets(t: Num, dt: Num, heavy: Num = 1)
+    -> (mercury: Place, venus: Place, earth: Place, mars: Place,
+        jupiter: Place, saturn: Place, uranus: Place, neptune: Place, sun: Place, error: Num) {
+    let start = t < dt / 2;
+
+    // Masses, as parts of the mass of the Sun. The Earth's includes the Moon.
+    let mass = [1, 1 / 6023600, 1 / 408523.71, 1 / 328900.56, 1 / 3098708,
+                heavy / 1047.3486, 1 / 3497.898, 1 / 22902.98, 1 / 19412.24];
+
+    // The orbits on 1 January 2000 (from the tables of NASA's Jet Propulsion Laboratory).
+    let orbits = [
+        Orbit { a: 0.38709927,  e: 0.20563593, tilt: 7.00497902,  long: 252.25032350, peri: 77.45779628,  node_at: 48.33076593 },
+        Orbit { a: 0.72333566,  e: 0.00677672, tilt: 3.39467605,  long: 181.97909950, peri: 131.60246718, node_at: 76.67984255 },
+        Orbit { a: 1.00000261,  e: 0.01671123, tilt: -0.00001531, long: 100.46457166, peri: 102.93768193, node_at: 0 },
+        Orbit { a: 1.52371034,  e: 0.09339410, tilt: 1.84969142,  long: -4.55343205,  peri: -23.94362959, node_at: 49.55953891 },
+        Orbit { a: 5.20288700,  e: 0.04838624, tilt: 1.30439695,  long: 34.39644051,  peri: 14.72847983,  node_at: 100.47390909 },
+        Orbit { a: 9.53667594,  e: 0.05386179, tilt: 2.48599187,  long: 49.95424423,  peri: 92.59887831,  node_at: 113.66242448 },
+        Orbit { a: 19.18916464, e: 0.04725744, tilt: 0.77263783,  long: 313.23810451, peri: 170.95427630, node_at: 74.01692503 },
+        Orbit { a: 30.06992276, e: 0.00859048, tilt: 1.77004347,  long: -55.12002969, peri: 44.96476227,  node_at: 131.78422574 }
+    ];
+    let first = [Start(o: orbits[i], mass: mass[i + 1]) for i in 0..8];
+
+    // Measured from the centre of mass of everything, so that the solar system as a whole stays put.
+    let mid_pos = [sum(mass[i + 1] * first[i].pos[k] for i in 0..8) / sum(mass) for k in 0..3];
+    let mid_vel = [sum(mass[i + 1] * first[i].vel[k] for i in 0..8) / sum(mass) for k in 0..3];
+    let pos0 = [[(i == 0 ? 0 : first[i - 1].pos[k]) - mid_pos[k] for k in 0..3] for i in 0..N];
+    let vel0 = [[(i == 0 ? 0 : first[i - 1].vel[k]) - mid_vel[k] for k in 0..3] for i in 0..N];
+
+    // One step: half of the change in speed, then the move, then the other half with the new pull
+    // (the leapfrog method). Euler's method would let the planets slowly spiral outwards.
+    let half: Num[N][3] = vel + pulls.acc * (dt / 2);         // vel and pulls from the step before
+    let pos: Num[N][3] = start ? pos0 : pos + half * dt;
+    let pulls = [Pull(here: pos[i], pos: pos, mass: mass) for i in 0..N];
+    let vel: Num[N][3] = start ? vel0 : half + pulls.acc * (dt / 2);
+
+    mercury = from(pos[1], pos[0]);
+    venus   = from(pos[2], pos[0]);
+    earth   = from(pos[3], pos[0]);
+    mars    = from(pos[4], pos[0]);
+    jupiter = from(pos[5], pos[0]);
+    saturn  = from(pos[6], pos[0]);
+    uranus  = from(pos[7], pos[0]);
+    neptune = from(pos[8], pos[0]);
+    sun     = Place { x: pos[0][0], y: pos[0][1], z: pos[0][2] };
+
+    let energy = Energy(pos: pos, vel: vel, mass: mass);
+    let energy0 = start ? energy : energy0;
+    error = energy / energy0 - 1;
+}
